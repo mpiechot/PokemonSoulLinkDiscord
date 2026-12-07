@@ -6,9 +6,9 @@ Der normale Windows-Player bringt mGBA mit. Für den mit `-PublicBuild` erstellt
 
 SoulLink merkt sich pro Run die Anmeldung und die ROM-Auswahl. Wenn du deine ROM auf die EXE ziehst, übernimmt SoulLink diese Auswahl direkt.
 
-Im Spiel wie gewohnt fortsetzen oder neu anfangen. mGBA erscheint in der Mitte mit seiner eigenen Menüleiste. Ein Klick ins Spiel gibt ihm den Tastaturfokus. Das Menü **SoulLink** oben links enthält **Spiel starten**, **mGBA lösen** und **Einrichtung**. Unten zeigen die farbigen Punkte den Status von Run-Server und Spieldaten an. Beim Darüberfahren erscheint ein kurzer Hinweis.
+Im Spiel wie gewohnt fortsetzen oder neu anfangen. mGBA erscheint in der Mitte mit seiner eigenen Menüleiste. Ein Klick ins Spiel gibt ihm den Tastaturfokus. Im Menü **SoulLink** oben links findest du **Spiel starten** direkt, **mGBA lösen** unter **mGBA** und **Einrichtung** unter **Einstellungen**. Unten zeigen die farbigen Punkte den Status von Run-Server und Spieldaten an. Beim Darüberfahren erscheint ein kurzer Hinweis.
 
-Im **SoulLink**-Menü legst du mit **Speichern (Slot 1)** einen manuellen mGBA-Spielstand ab. **Schnellladen (Slot 1)** stellt ihn wieder her und ist auch am Titelbildschirm verfügbar. Nach einem Kampf speichert SoulLink automatisch in **Slot 2**, sobald du wieder im Spielfeld bist. Das Kreuz im SoulLink-Fenster beendet auch das von SoulLink gestartete mGBA, einschließlich eines ausgelösten Fensters. Danach beendet SoulLink die lokale Lesebrücke und meldet den Spieler am gemeinsamen Run ab.
+Unter **SoulLink → mGBA** legst du mit **Speichern (Slot 1)** einen manuellen mGBA-Spielstand ab. **Schnellladen (Slot 1)** stellt ihn wieder her und ist auch am Titelbildschirm verfügbar. Nach einem Kampf speichert SoulLink automatisch in **Slot 2**, sobald du wieder im Spielfeld bist. Das Kreuz im SoulLink-Fenster beendet auch das von SoulLink gestartete mGBA, einschließlich eines ausgelösten Fensters. Danach beendet SoulLink die lokale Lesebrücke und meldet den Spieler am gemeinsamen Run ab.
 
 Links stehen Fänge, vollständige Links und Todesfälle im scrollbaren Newsfeed. Unter dem Spiel ordnet das Team-Grid die Spieler in Spalten und die verbundenen Pokémon in gemeinsamen Zeilen an. Oben öffnen **Box**, **Tot** und **Shinies** eigene Grids. **Fangorte** zeigt die bisher erfassten Fanggebiete als Tags. Der **Catch-Check** akzeptiert deutsche und englische Namen und prüft die Evolutionsfamilie gegen die erfassten Pokémon des Runs.
 
@@ -26,7 +26,7 @@ Unter der Karte erscheinen die **Live-Kämpfe** deiner Mitspieler. Dort siehst d
 
 Mitspieler desselben Runs erscheinen automatisch als animierte Trainerfiguren im Rubin-Spielfeld, sobald ihr auf derselben Karte und in Sichtweite seid. Das Spiel zeichnet sie mit seiner eigenen Tiefensortierung, etwa hinter Baumkronen oder unter Brücken. Du kannst durch sie hindurchlaufen. Die Figuren verschwinden bei einem Kartenwechsel, im Kampf oder wenn die Verbindung abbricht. Die Anzeige braucht die aktualisierte `SoulLink.exe` bei beiden Spielern und einen Run-Server mit Avatar-Unterstützung.
 
-Beim Run-Beitritt wählst du neben deinem Namen und Karten-Icon auch deine Spielerfarbe. Namen, Icon und Farbe kannst du während des Runs unter **SoulLink → Spielerprofil bearbeiten** ändern. Du kannst eine der vorgegebenen Farben wählen oder einen eigenen Hex-Farbwert eintragen. Im Spielfeld erscheint über deinen Mitspielern jeweils ein farbiges Pixel-Namensschild mit bis zu zwölf Zeichen. Unter **SoulLink → Namensschilder ausblenden** kannst du sie für deine Ansicht abschalten. Wo der Emulator eine Farbpalette frei hat, ersetzt er die roten Kleidungsfarben deiner Spielfigur und der Mitspieler durch die jeweilige Spielerfarbe. Die Hoenn-Karte zeigt beim Darüberfahren die Ortsnamen und freigeschalteten Landmarken aus dem PokéNav. Beim Spielerpunkt siehst du zusätzlich den Namen.
+Beim Run-Beitritt wählst du neben deinem Namen und Karten-Icon auch deine Spielerfarbe. Namen, Icon und Farbe kannst du während des Runs unter **SoulLink → Einstellungen → Spielerprofil bearbeiten** ändern. Du kannst eine der vorgegebenen Farben wählen oder einen eigenen Hex-Farbwert eintragen. Im Spielfeld erscheint über deinen Mitspielern jeweils ein farbiges Pixel-Namensschild mit bis zu zwölf Zeichen. Unter **SoulLink → Einstellungen → Namensschilder ausblenden** kannst du sie für deine Ansicht abschalten. Wo der Emulator eine Farbpalette frei hat, ersetzt er die roten Kleidungsfarben deiner Spielfigur und der Mitspieler durch die jeweilige Spielerfarbe. Die Hoenn-Karte zeigt beim Darüberfahren die Ortsnamen und freigeschalteten Landmarken aus dem PokéNav. Beim Spielerpunkt siehst du zusätzlich den Namen.
 
 ### Poké-Tausch
 
@@ -38,13 +38,13 @@ SoulLink legt pro Tausch lokale Sicherungspunkte an und übernimmt den Tausch in
 
 Bei einem Erstencounter sieht nur der kämpfende Spieler die Art im Spiel und im Catch-Check. Für Mitspieler erscheint der Gegner als **Unbekannt** mit seinen KP. Der Fang selbst enthüllt das Pokémon im gemeinsamen Feed.
 
-Für einen Mehrspieler-Test am selben PC öffnest du in **SoulLink → Testspieler öffnen** weitere Fenster. Jedes Testfenster hat eigene Profile und einen eigenen mGBA-Spielstand. Du kannst dieselbe Ausgangs-ROM auswählen. Die Testfenster verwenden getrennte Kopien und übernehmen keine vorhandenen Spielstände. Tritt in jedem Fenster mit einem eigenen Namen derselben Einladung bei und starte danach den Run als Gastgeber.
+Für einen Mehrspieler-Test am selben PC öffnest du in **SoulLink → Hilfe und Updates → Testspieler öffnen** weitere Fenster. Jedes Testfenster hat eigene Profile und einen eigenen mGBA-Spielstand. Du kannst dieselbe Ausgangs-ROM auswählen. Die Testfenster verwenden getrennte Kopien und übernehmen keine vorhandenen Spielstände. Tritt in jedem Fenster mit einem eigenen Namen derselben Einladung bei und starte danach den Run als Gastgeber.
 
 Der Geldstand steht in der Spielerliste unter der Karte neben dem Ort. Wenn ein Spieler offline ist, zeigt die Liste den zuletzt übertragenen Stand.
 
 Im **Cheat-Menü** stehen Sonderbonbons und alle zwölf Bälle aus Rubin mit Bild und Namen. Wähle oben **Item-Lager** oder **Rucksack** und klicke auf **+99**. Bei jedem Öffnen ist **Item-Lager** vorausgewählt.
 
-Versionen mit eingebautem Updater prüfen beim Öffnen auf neue Releases. Steht eine bereit, findest du unter **SoulLink** den Eintrag **Update … installieren**. Vor der Bestätigung speicherst du in mGBA. SoulLink lädt das signierte Paket, beendet das eigene mGBA und öffnet danach die neue Version. Einladungen, Run-Auswahl und ROM-Pfade bleiben in deinem bisherigen Spielerprofil gespeichert.
+Unter **SoulLink → Hilfe und Updates → Nach Updates suchen** prüfst du den Update-Status. Versionen mit eingerichtetem Update-Server prüfen auch beim Öffnen auf neue Releases. Steht eine bereit, heißt der Eintrag **Update … installieren**. Vor der Bestätigung speicherst du in mGBA. SoulLink lädt das signierte Paket, beendet das eigene mGBA und öffnet danach die neue Version. Einladungen, Run-Auswahl und ROM-Pfade bleiben in deinem bisherigen Spielerprofil gespeichert.
 
 Klicke im Team, in der Box, unter **Tot**, **Shinies** oder im Live-Kampf auf ein Pokémon, um seine Werte, Level-Attacken und Entwicklungsmöglichkeiten zu sehen. SoulLink liest diese Tabellen aus der gewählten Rubin-ROM und berücksichtigt dadurch Änderungen des Randomizers. Bei einem Mitspieler fragt SoulLink dessen Spielversion an. Wenn sie gerade unerreichbar ist, kennzeichnet die App deine lokale ROM als Referenz.
 
@@ -60,7 +60,7 @@ Sobald die Lesebrücke läuft, schließt sich das Scripting-Fenster automatisch.
 
 Neue Runs zeigen einen erkannten K. o. bereits im Kampf an. Das Popup öffnet sich ohne Tastaturfokus. Darin kannst du den Tod bestätigen und einen Grund angeben. SoulLink zeigt den Gegner und die K.-o.-Attacke, wenn die Lesebrücke den direkten Treffer zuordnen konnte. In anderen Fällen zeigt es die zuletzt erfasste Attacke, sofern bekannt. Die Bestätigung markiert den gesamten Link als tot. **Später** hält den Fall unter **Todesfall prüfen** offen.
 
-Für einen ROM-Wechsel schließt du mGBA und gehst zu **SoulLink → Einrichtung → ROM wechseln**. Unter **Verbindung** findest du den Status von mGBA und Run-Server und das Diagnoseprotokoll.
+Für einen ROM-Wechsel schließt du mGBA und gehst zu **SoulLink → Einstellungen → Einrichtung → ROM wechseln**. Unter **Verbindung** findest du den Status von mGBA und Run-Server und das Diagnoseprotokoll.
 
 ## Anmeldung am gemeinsamen Run
 
@@ -68,7 +68,9 @@ Für einen neuen Run bekommst du eine Einladung als Text. Derselbe Dialog öffne
 
 ## Für Gastgeber
 
-Für einen Server ohne Discord öffnest du **SoulLink → Gastgeber**. Gib die HTTPS-Adresse und den Admin-Schlüssel ein und klicke auf **Verbinden**. Wähle eine Gruppe oder lege eine neue an. Links kannst du einen Run anlegen oder auswählen. Rechts stehen die Aktionen zum ausgewählten Run. Über **Einladung kopieren** erhältst du den Text zum Weitergeben. SoulLink merkt sich dabei die Einladung. **Selbst beitreten** öffnet den Run direkt auf deinem Rechner.
+Für einen Server ohne Discord öffnest du **SoulLink → Gastgeber → Run-Verwaltung**. Gib die HTTPS-Adresse und den Admin-Schlüssel ein und klicke auf **Verbinden**. Wähle eine Gruppe oder lege eine neue an. Links kannst du einen Run anlegen oder auswählen. Rechts stehen die Aktionen zum ausgewählten Run. Über **Einladung kopieren** erhältst du den Text zum Weitergeben. SoulLink merkt sich dabei die Einladung. **Selbst beitreten** öffnet den Run direkt auf deinem Rechner.
+
+Unter **SoulLink → Gastgeber → ROM-Generator** erstellst du lokale ROM-Kopien für einen neuen Run. Wähle die Basis-ROM und die PokeRandoZX-Einstellungen, gib Run-Nummer und Anzahl ein und prüfe die Dateinamen in der Vorschau. Die fertigen Kopien liegen im Ordner `Run<N>` neben PokeRandoZX.
 
 Für KeePass hinterlegst du den Admin-Schlüssel als Passwort. Gib in SoulLink zuerst die Serveradresse ein und ordne dem KeePass-Eintrag unter **Auto-Type** den Fenstertitel `SoulLink – Gastgeber | https://soullink.example.org` mit deiner eigenen Adresse zu. Setze als Sequenz `{PASSWORD}`. Klicke ins Feld **Admin-Schlüssel** und drücke `Strg` + `Alt` + `A`, anschließend **Verbinden**. Einfügen aus anderen Passwortmanagern funktioniert mit `Strg` + `V`. [KeePass Auto-Type](https://keepass.info/help/base/autotype.html)
 
@@ -98,7 +100,7 @@ Für den Betrieb mit einem laufenden manuellen Run gelten weiterhin die Hinweise
 
 ### Zu zweit ohne Discord testen
 
-1. Verbinde dich unter **SoulLink → Gastgeber** mit eurem HTTPS-Run-Server und lege eine Testgruppe mit einem Test-Run an.
+1. Verbinde dich unter **SoulLink → Gastgeber → Run-Verwaltung** mit eurem HTTPS-Run-Server und lege eine Testgruppe mit einem Test-Run an.
 2. Gib beiden Spielern einmal die SoulLink.exe. Schick ihnen die Einladung aus **Einladung kopieren**.
 3. Beide fügen die Einladung unter **Run beitreten / wechseln** ein und wählen Name, Karten-Icon und lokale Rubin-ROM. Sobald beide im Spielfeld sind, klickt der Gastgeber auf **Aktualisieren** und beim gewählten Run auf **Starten**.
 4. Fangt beide ein Pokémon im gleichen Fanggebiet. Der Link erscheint auf beiden Rechnern. Fügt unter **Regeln** eine Testregel hinzu und prüft, ob sie beim anderen Spieler erscheint.

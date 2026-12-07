@@ -24,6 +24,7 @@ internal sealed class HostingForm : ToolWindow
     private readonly Label runStatus = new() { Dock = DockStyle.Top, Height = 44, ForeColor = DashboardTheme.Muted };
     private readonly Label emptyRuns = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = DashboardTheme.Muted };
     private readonly Button connect = Action("Verbinden", DashboardTheme.Accent);
+    private readonly Button romGenerator = Action("ROM-Generator");
     private readonly Button addGroup = Action("Neue Gruppe");
     private readonly Button refresh = Action("Aktualisieren");
     private readonly Button groupStatistics = Action("Statistik");
@@ -68,6 +69,8 @@ internal sealed class HostingForm : ToolWindow
         this.runs.DrawItem += this.DrawRun;
 
         this.connect.Click += async (_, _) => await this.ConnectAsync();
+        this.romGenerator.Name = "HostRomGenerator";
+        this.romGenerator.Click += (_, _) => RomGeneratorForm.Open(this);
         this.refresh.Click += async (_, _) => await this.ConnectAsync();
         this.groupStatistics.Click += (_, _) => this.OpenGroupStatistics();
         this.addGroup.Click += async (_, _) =>
@@ -130,6 +133,10 @@ internal sealed class HostingForm : ToolWindow
         this.Body.Controls.Add(this.workspace);
         this.Body.Controls.Add(this.signIn);
         this.Body.Controls.Add(this.feedback);
+        var localTools = new Panel { Dock = DockStyle.Top, Height = 40 };
+        this.romGenerator.Dock = DockStyle.Right;
+        localTools.Controls.Add(this.romGenerator);
+        this.Body.Controls.Add(localTools);
         this.server.TextChanged += (_, _) =>
         {
             string previousTitle = this.Text;
@@ -398,7 +405,7 @@ internal sealed class HostingForm : ToolWindow
         this.workspace.Visible = connected;
         this.AcceptButton = connected ? null : this.connect;
         this.UpdateWindowTitle();
-        var size = this.LogicalToDeviceUnits(connected ? new Size(824, 626) : new Size(484, 332));
+        var size = this.LogicalToDeviceUnits(connected ? new Size(824, 666) : new Size(484, 372));
         if (size == this.ClientSize) return;
         var center = new Point(this.Left + this.Width / 2, this.Top + this.Height / 2);
         this.ClientSize = size;
