@@ -228,8 +228,9 @@ return function(readCore, extensions)
                     if position < 4 and not seen[position] and species > 0 and species < 412 and maxHp > 0 and maxHp <= 999 and hp <= maxHp then
                         seen[position] = true
                         if wildBattle and (position & 1) ~= 0 and not wildBattle.species then wildBattle.species = species end
-                        combatants[#combatants + 1] = string.format('{"position":%d,"species":%d,"hp":%d,"maxHp":%d,"personality":%d}',
-                            position, species, hp, maxHp, read32(mon + 0x48))
+                        local level = read8(mon + 0x2A)
+                        combatants[#combatants + 1] = string.format('{"position":%d,"species":%d,"hp":%d,"maxHp":%d,"personality":%d,"level":%s}',
+                            position, species, hp, maxHp, read32(mon + 0x48), level >= 1 and level <= 100 and tostring(level) or "null")
                     end
                 end
                 if #combatants > 0 then

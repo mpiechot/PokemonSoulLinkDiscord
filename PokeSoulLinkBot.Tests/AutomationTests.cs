@@ -489,11 +489,14 @@ public sealed class AutomationTests : IDisposable
         var frame = SyntheticPokemon.Frame(24, SyntheticPokemon.Raw(101, 25)) with
         {
             InBattle = true,
-            Battle = new RawBattleStatus(12, null, [new(1, 74, 28, 28, 9)]),
+            Battle = new RawBattleStatus(12, null, [new(1, 74, 28, 28, 9) { Level = 7 }]),
         };
-        var battle = Assert.IsType<BattleStatus>(frame.Parse().Battle);
+        var battle = Assert.IsType<BattleStatus>(Protocol.Deserialize<BridgeFrame>(Protocol.Serialize(frame)).Parse().Battle);
         Assert.Equal($"{frame.Epoch}:12", battle.Key);
         Assert.Equal(74, Assert.Single(battle.Combatants).Species);
+        Assert.Equal(7, battle.Combatants[0].Level);
+        Assert.Null(Protocol.Deserialize<BattleCombatant>("""{"position":1,"species":74,"hp":28,"maxHp":28,"personality":9}""").Level);
+        Assert.False((battle.Combatants[0] with { Level = 101 }).IsValid());
         Assert.Null((frame with { InBattle = false }).Parse().Battle);
         Assert.Null((frame with { Battle = frame.Battle with { Started = 25 } }).Parse().Battle);
     }
@@ -514,7 +517,7 @@ public sealed class AutomationTests : IDisposable
     {
         var (_, client) = this.Active(DeathRule.ConfirmFaint);
         var battle = new BattleStatus("fixture:2", null,
-            [new(0, 280, 1, 20, 1), new(1, 25, 7, 16, 123)], CatchEncounter: true);
+            [new(0, 280, 1, 20, 1) { Level = 9 }, new(1, 25, 7, 16, 123) { Level = 6 }], CatchEncounter: true);
         Assert.True(this.Send(client, 2, false, Snapshot(2, Mon(1)) with { InBattle = true, Battle = battle }).Accepted);
         var trace = new BattleTrace(0, 25, 33, null, FinishingBlow: true);
         Assert.True(this.Send(client, 3, false, Snapshot(3, Mon(1) with { Hp = 0 }) with
@@ -527,6 +530,8 @@ public sealed class AutomationTests : IDisposable
         var player = Assert.Single(this.engine.View(client.Registration).Players);
         var ownBattle = Assert.IsType<BattleStatus>(player.LastSnapshot?.Battle);
         Assert.Equal(25, ownBattle.Combatants[1].Species);
+        Assert.Equal(6, ownBattle.Combatants[1].Level);
+        Assert.Equal(9, ownBattle.ForSpectator().Combatants[0].Level);
         Assert.Equal(new BattleCombatant(1, 0, 7, 16, 0), ownBattle.ForSpectator().Combatants[1]);
         var incident = Assert.Single(player.Pokemon).PendingDeath!;
         Assert.Equal(25, incident.Battle?.OpponentSpecies);
