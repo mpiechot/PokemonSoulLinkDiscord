@@ -70,11 +70,7 @@ internal sealed class HostingForm : ToolWindow
 
         this.connect.Click += async (_, _) => await this.ConnectAsync();
         this.romGenerator.Name = "HostRomGenerator";
-        this.romGenerator.Click += (_, _) =>
-        {
-            using var generator = new RomGeneratorForm();
-            generator.ShowDialog(this);
-        };
+        this.romGenerator.Click += (_, _) => RomGeneratorForm.Open(this);
         this.refresh.Click += async (_, _) => await this.ConnectAsync();
         this.groupStatistics.Click += (_, _) => this.OpenGroupStatistics();
         this.addGroup.Click += async (_, _) =>

@@ -1229,6 +1229,7 @@ internal static class DockSmokeTest
                 throw new InvalidOperationException("PokéWiki must be reachable from the launcher toolbar.");
             if (profile is null)
             {
+                VerifyProgramMenu(form);
                 VerifyPokeWiki(form, wiki, home);
                 VerifyReusablePokemonDetails(form);
                 VerifyPlayerIcon(form);
@@ -1263,6 +1264,38 @@ internal static class DockSmokeTest
             }
             form.Close();
             Application.DoEvents();
+        }
+    }
+
+    private static void VerifyProgramMenu(CompanionForm player)
+    {
+        var items = player.ProgramMenuItems.OfType<ToolStripMenuItem>().ToArray();
+        if (items.Length > 7 || items.All(item => item.Text != "Run beitreten / wechseln") ||
+            items.All(item => item.Text != "Lokalen Spieltest starten"))
+            throw new InvalidOperationException("The program menu must group secondary actions and keep the main run and game actions directly available.");
+
+        var host = items.Single(item => item.Text == "Gastgeber");
+        var generator = host.DropDownItems.OfType<ToolStripMenuItem>().Single(item => item.Text == "ROM-Generator");
+        var help = items.Single(item => item.Text == "Hilfe und Updates");
+        var update = help.DropDownItems.OfType<ToolStripMenuItem>().Single(item => item.Text == "Nach Updates suchen");
+        if (!generator.Available || !generator.Enabled || !update.Available || !update.Enabled)
+            throw new InvalidOperationException("The ROM generator and update help must be reachable before connecting to a run.");
+
+        VerifyDialog(generator, "ROM-Generator", dialog => dialog is RomGeneratorForm);
+        VerifyDialog(update, "SoulLink-Update", dialog => Descendants(dialog).OfType<Label>()
+            .Any(label => label.Text.Contains("Hauptfenster", StringComparison.Ordinal)));
+
+        void VerifyDialog(ToolStripMenuItem action, string title, Func<Form, bool> matches)
+        {
+            bool opened = false;
+            player.BeginInvoke(() =>
+            {
+                if (Application.OpenForms.Cast<Form>().FirstOrDefault(form => form.Text == title) is not { } dialog) return;
+                opened = matches(dialog);
+                dialog.Close();
+            });
+            action.PerformClick();
+            if (!opened) throw new InvalidOperationException($"The menu action did not open the expected {title} dialog.");
         }
     }
 

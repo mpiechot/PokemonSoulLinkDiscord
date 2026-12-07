@@ -190,30 +190,36 @@ internal sealed class CompanionForm : PlayerWindow
             if (!this.closing)
                 ToolWindow.Notice(this, "Tastatur und Controller", "Öffne in mGBA „Werkzeuge → Einstellungen“ und wähle „Tastatur“ oder „Gamepads“.");
         });
-        this.programMenu.Items.AddRange([this.joinRun, this.startGame, this.toggleDock, this.saveGame, this.loadGame, this.editPlayerProfile,
-            new ToolStripMenuItem("Tastenbelegung …", null, (_, _) => this.OpenKeyboardSettings()), inputSettings,
-            hideLabels, new ToolStripMenuItem("Einrichtung", null, this.OpenSetup)]);
-        this.programMenu.Opening += (_, _) => inputSettings.Enabled = this.game is { HasExited: false } && !inputSettingsOpening;
-        this.programMenu.Items.Add(new ToolStripMenuItem("Testspieler öffnen", null, (_, _) =>
-            this.RunPlayerTestInstance()));
-        this.programMenu.Items.Add(new ToolStripMenuItem("Diagnoseprotokoll öffnen", null, (_, _) =>
+        var hostMenu = this.MenuGroup("Gastgeber", new ToolStripMenuItem("ROM-Generator", null, (_, _) =>
+        {
+            if (!this.closing) RomGeneratorForm.Open(this);
+        }));
+        this.programMenu.Items.AddRange([this.joinRun, this.startGame, hostMenu]);
+        if (profiles is not null)
+        {
+            hostMenu.DropDownItems.Insert(0, new ToolStripMenuItem("Run-Verwaltung", null, async (_, _) => await this.OpenHostingAsync()));
+            this.programMenu.Items.Add(new ToolStripMenuItem("Run-Server neu verbinden", null, async (_, _) =>
+            {
+                if (!this.closing) await this.RunActionAsync(() => this.runtime.ReconnectAsync());
+            }));
+        }
+
+        var emulatorMenu = this.MenuGroup("mGBA", this.toggleDock, this.saveGame, this.loadGame,
+            new ToolStripSeparator(), new ToolStripMenuItem("Tastenbelegung …", null, (_, _) => this.OpenKeyboardSettings()), inputSettings);
+        emulatorMenu.DropDownOpening += (_, _) => inputSettings.Enabled = this.game is { HasExited: false } && !inputSettingsOpening;
+        var settingsMenu = this.MenuGroup("Einstellungen", new ToolStripMenuItem("Einrichtung", null, this.OpenSetup), this.editPlayerProfile, hideLabels);
+        this.updateMenu = new ToolStripMenuItem("Nach Updates suchen", null, async (_, _) => await this.CheckUpdatesAsync(interactive: true));
+        var diagnostics = new ToolStripMenuItem("Diagnoseprotokoll öffnen", null, (_, _) =>
         {
             try { PlayerDiagnostics.OpenDirectory(); }
             catch (Exception error) when (RunDialogs.IsActionError(error) || error is System.ComponentModel.Win32Exception)
             {
                 ToolWindow.Notice(this, "Diagnoseprotokoll", "Der Protokollordner konnte nicht geöffnet werden.");
             }
-        }));
-        this.updateMenu = new ToolStripMenuItem("Nach Updates suchen", null, async (_, _) => await this.CheckUpdatesAsync(interactive: true));
-        if (this.updater is not null) this.programMenu.Items.Add(this.updateMenu);
-        if (profiles is not null)
-        {
-            this.programMenu.Items.Insert(2, new ToolStripMenuItem("Gastgeber", null, async (_, _) => await this.OpenHostingAsync()));
-            this.programMenu.Items.Insert(3, new ToolStripMenuItem("Run-Server neu verbinden", null, async (_, _) =>
-            {
-                if (!this.closing) await this.RunActionAsync(() => this.runtime.ReconnectAsync());
-            }));
-        }
+        });
+        var helpMenu = this.MenuGroup("Hilfe und Updates", this.updateMenu, diagnostics,
+            new ToolStripMenuItem("Testspieler öffnen", null, (_, _) => this.RunPlayerTestInstance()));
+        this.programMenu.Items.AddRange([emulatorMenu, settingsMenu, helpMenu]);
         this.status.Dock = DockStyle.Fill;
         this.status.ForeColor = DashboardTheme.Muted;
         this.status.TextAlign = ContentAlignment.MiddleLeft;
@@ -396,6 +402,7 @@ internal sealed class CompanionForm : PlayerWindow
     internal string ConnectionStatus => this.status.Text;
 
     internal Guid? RequestedProfile { get; private set; }
+    internal ToolStripItemCollection ProgramMenuItems => this.programMenu.Items;
     internal bool RequestedResume { get; private set; }
 
     internal HostingSession? NextHostingSession { get; private set; }
@@ -405,7 +412,18 @@ internal sealed class CompanionForm : PlayerWindow
 
     private async Task CheckUpdatesAsync(bool interactive)
     {
-        if (this.updater is not { } service || this.closing || this.checkingUpdate) return;
+        if (this.closing || this.checkingUpdate) return;
+        if (this.updater is not { } service)
+        {
+            if (interactive)
+            {
+                string message = this.instanceLabel is not null
+                    ? "Suche im Hauptfenster von SoulLink nach Updates."
+                    : "Diese EXE ist ein lokaler Build. Für die Update-Suche brauchst du eine SoulLink-EXE mit eingerichtetem Update-Server.";
+                ToolWindow.Notice(this, "SoulLink-Update", message);
+            }
+            return;
+        }
         this.checkingUpdate = true;
         this.updateMenu.Enabled = false;
         try
@@ -543,7 +561,6 @@ internal sealed class CompanionForm : PlayerWindow
     {
         this.updateLifetime.Cancel();
         this.updateLifetime.Dispose();
-        if (this.updater is null) this.updateMenu.Dispose();
         this.updater?.Dispose();
         this.refresh.Dispose();
         this.dock.Dispose();
@@ -585,6 +602,16 @@ internal sealed class CompanionForm : PlayerWindow
             this.Render();
             if (this.started) this.refresh.Start();
         }
+    }
+
+    private ToolStripMenuItem MenuGroup(string text, params ToolStripItem[] items)
+    {
+        var group = new ToolStripMenuItem(text);
+        group.DropDownItems.AddRange(items);
+        group.DropDown.Renderer = this.programMenu.Renderer;
+        group.DropDown.BackColor = this.programMenu.BackColor;
+        group.DropDown.ForeColor = this.programMenu.ForeColor;
+        return group;
     }
 
     private static Button Button(string text, EventHandler clicked)

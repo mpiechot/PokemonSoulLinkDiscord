@@ -86,6 +86,12 @@ internal sealed class RomGeneratorForm : ToolWindow
         ? new RomBatch(rom.Path, this.jarPath, this.settingsPath, (int)this.number.Value, (int)this.count.Value)
         : null;
 
+    public static void Open(Form owner)
+    {
+        using var generator = new RomGeneratorForm();
+        generator.ShowDialog(owner);
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);

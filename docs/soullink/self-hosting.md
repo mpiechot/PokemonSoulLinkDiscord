@@ -53,7 +53,7 @@ Führe die letzte Prüfung auch von einem anderen Rechner aus. Die Beispieladres
 
 ## 4. Ersten Run anlegen und Freunde verbinden
 
-1. Öffne die allgemeine `SoulLink.exe` und wähle **SoulLink → Gastgeber**. Gib deine HTTPS-Adresse und deinen Admin-Schlüssel ein.
+1. Öffne die allgemeine `SoulLink.exe` und wähle **SoulLink → Gastgeber → Run-Verwaltung**. Gib deine HTTPS-Adresse und deinen Admin-Schlüssel ein.
 2. Lege eine Gruppe und einen Run an. Wähle **Einladung kopieren** und sende deinen Freunden den Text und die allgemeine `SoulLink.exe`.
 3. Deine Freunde öffnen **Run beitreten / wechseln**, fügen die Einladung ein und wählen ihre lokale Rubin-ROM. Die Einladung übermittelt die Serveradresse. Sobald alle angemeldet und im Spiel sind, klicke als Gastgeber auf **Starten**.
 
