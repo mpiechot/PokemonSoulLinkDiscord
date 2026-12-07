@@ -53,6 +53,16 @@ public sealed class RubyWikiCatalogTests
     }
 
     [Fact]
+    public void EvolutionFamilyContainsTheCompleteChainAndAllBranches()
+    {
+        var wiki = RubyWikiCatalog.Standard;
+        RubyWikiEvolution[] bulbasaur = [new(1, 2, "Ab Level 16"), new(2, 3, "Ab Level 32")];
+        Assert.All(new[] { 1, 2, 3 }, species => Assert.Equal(bulbasaur, wiki.EvolutionFamily(species)));
+        Assert.Equal(5, wiki.EvolutionFamily(136).Count);
+        Assert.Empty(wiki.EvolutionFamily(132));
+    }
+
+    [Fact]
     public void TooltipsDistinguishBasePowerStatusAndFixedDamage()
     {
         var wiki = RubyWikiCatalog.Standard;

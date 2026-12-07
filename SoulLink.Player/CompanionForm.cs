@@ -52,6 +52,7 @@ internal sealed class CompanionForm : PlayerWindow
     private readonly string? instanceLabel;
     private readonly CancellationTokenSource updateLifetime = new();
     private readonly ContextMenuStrip programMenu = new();
+    private readonly ContextMenuStrip gameMenu = new();
     private readonly System.Windows.Forms.Timer refresh = new() { Interval = 200 };
     private bool started;
     private bool launching;
@@ -153,18 +154,28 @@ internal sealed class CompanionForm : PlayerWindow
         brand.Font = new Font("Segoe UI Semibold", 12);
         brand.Dock = DockStyle.Fill;
         brand.Click += (_, _) => this.programMenu.Show(brand, new Point(0, brand.Height));
-        var wiki = Button("PokéWiki", async (_, _) => await this.OpenWikiAsync());
-        this.hints.SetToolTip(wiki, "Pokémon, Entwicklungen und Attacken in Rubin nachschlagen");
-        var shortcuts = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
-        shortcuts.Controls.AddRange([Button("Karte", (_, _) => this.ShowMap()), wiki]);
+        var gameButton = Button("Game", (sender, _) =>
+        {
+            if (sender is Control anchor) this.gameMenu.Show(anchor, new Point(0, anchor.Height));
+        });
+        gameButton.Name = "GameMenu";
         this.programMenu.BackColor = DashboardTheme.Panel;
         this.programMenu.ForeColor = DashboardTheme.Text;
         this.programMenu.Renderer = new ToolStripProfessionalRenderer(new ProgramMenuColors());
+        this.gameMenu.BackColor = this.programMenu.BackColor;
+        this.gameMenu.ForeColor = this.programMenu.ForeColor;
+        this.gameMenu.Renderer = this.programMenu.Renderer;
         this.startGame = new ToolStripMenuItem(profile is null ? "Lokalen Spieltest starten" : "Spiel starten", null, async (_, _) => await this.StartGameAsync());
         this.toggleDock = new ToolStripMenuItem("mGBA lösen", null, (_, _) => this.ChangeDock());
         this.joinRun = new ToolStripMenuItem(profiles is null ? "Run beitreten" : "Run beitreten / wechseln", null, async (_, _) => await this.JoinOrSwitchAsync());
-        this.saveGame = new ToolStripMenuItem("Speichern (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(load: false));
+        this.saveGame = new ToolStripMenuItem("Schnellspeichern (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(load: false));
         this.loadGame = new ToolStripMenuItem("Schnellladen (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(load: true));
+        this.gameMenu.Items.AddRange([
+            this.saveGame, this.loadGame, new ToolStripSeparator(),
+            new ToolStripMenuItem("Karte", null, (_, _) => this.ShowMap()),
+            new ToolStripMenuItem("PokéWiki", null, async (_, _) => await this.OpenWikiAsync()),
+            new ToolStripMenuItem("Tastenbelegung …", null, (_, _) => this.OpenKeyboardSettings()),
+        ]);
         this.editPlayerProfile = new ToolStripMenuItem("Spielerprofil bearbeiten …", null, async (_, _) => await this.EditPlayerProfileAsync());
         var hideLabels = new ToolStripMenuItem("Namensschilder ausblenden") { Checked = this.runtime.HideOverworldLabels };
         hideLabels.Click += async (_, _) =>
@@ -204,8 +215,7 @@ internal sealed class CompanionForm : PlayerWindow
             }));
         }
 
-        var emulatorMenu = this.MenuGroup("mGBA", this.toggleDock, this.saveGame, this.loadGame,
-            new ToolStripSeparator(), new ToolStripMenuItem("Tastenbelegung …", null, (_, _) => this.OpenKeyboardSettings()), inputSettings);
+        var emulatorMenu = this.MenuGroup("mGBA", this.toggleDock, inputSettings);
         emulatorMenu.DropDownOpening += (_, _) => inputSettings.Enabled = this.game is { HasExited: false } && !inputSettingsOpening;
         var settingsMenu = this.MenuGroup("Einstellungen", new ToolStripMenuItem("Einrichtung", null, this.OpenSetup), this.editPlayerProfile, hideLabels);
         this.updateMenu = new ToolStripMenuItem("Nach Updates suchen", null, async (_, _) => await this.CheckUpdatesAsync(interactive: true));
@@ -289,7 +299,7 @@ internal sealed class CompanionForm : PlayerWindow
         foreach (var button in new[] { minimize, maximize, close }) this.hints.SetToolTip(button, button.AccessibleName);
         chrome.Controls.AddRange([minimize, maximize, close]);
         bar.Controls.Add(brand, 0, 0);
-        bar.Controls.Add(shortcuts, 1, 0);
+        bar.Controls.Add(gameButton, 1, 0);
         bar.Controls.Add(this.status, 2, 0);
         bar.Controls.Add(navigation, 3, 0);
         bar.Controls.Add(chrome, 4, 0);
@@ -403,6 +413,7 @@ internal sealed class CompanionForm : PlayerWindow
 
     internal Guid? RequestedProfile { get; private set; }
     internal ToolStripItemCollection ProgramMenuItems => this.programMenu.Items;
+    internal ToolStripItemCollection GameMenuItems => this.gameMenu.Items;
     internal bool RequestedResume { get; private set; }
 
     internal HostingSession? NextHostingSession { get; private set; }
@@ -566,6 +577,7 @@ internal sealed class CompanionForm : PlayerWindow
         this.dock.Dispose();
         this.game?.Dispose();
         this.programMenu.Dispose();
+        this.gameMenu.Dispose();
         this.hints.Dispose();
         this.spriteCache.Dispose();
         this.discordIcons.Dispose();
@@ -1214,7 +1226,7 @@ internal sealed class CompanionForm : PlayerWindow
         this.pendingEndButton.Visible = pendingEnd is not null;
         this.pendingEndButton.Visible = pendingEnd is not null;
         if (this.runEnd is { IsDisposed: false } end && end.IncidentId != pendingEnd?.Id) end.Close();
-        if (this.map is { Visible: true, IsDisposed: false } map) map.Map.Render(view);
+        if (this.map is { Visible: true, IsDisposed: false, Disposing: false } map) map.Map.Render(view);
         if (!running) return;
         this.arena.Render(view.Snapshot, sharedPlayer, view.Run?.Phase == RunPhase.Active);
         this.RenderEncounterCheck(view);

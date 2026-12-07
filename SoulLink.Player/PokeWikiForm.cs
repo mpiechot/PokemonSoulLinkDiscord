@@ -25,14 +25,17 @@ internal sealed class PokeWikiForm : ToolWindow
     private readonly Label types = TextLabel(string.Empty, DashboardTheme.Accent);
     private readonly Label source = TextLabel("Rubin · Standarddaten", DashboardTheme.Muted);
     private readonly PictureBox portrait = SpriteBox();
-    private readonly Label[] statValues = new Label[6];
+    private readonly WikiStatsChart stats = new() { Dock = DockStyle.Fill };
     private readonly TableLayoutPanel article = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
     private readonly RowStyle evolutionHeight = new(SizeType.Absolute, 96);
-    private readonly Panel evolutions = new() { Dock = DockStyle.Fill, AutoScroll = true, AccessibleName = "Entwicklungen" };
+    private readonly Panel evolutions = new() { BackColor = DashboardTheme.Surface, AccessibleName = "Entwicklungen" };
     private readonly DashboardComboBox learnMethod = new() { Dock = DockStyle.Fill, AccessibleName = "Lernmethode" };
     private readonly DataGridView learnset = MoveGrid();
     private readonly Label moveSummary = TextLabel(string.Empty, DashboardTheme.Accent);
     private readonly Label moveEffect = TextLabel(string.Empty, DashboardTheme.Text);
+    private readonly DashboardScrollHost speciesScroll;
+    private readonly DashboardScrollHost evolutionScroll;
+    private readonly DashboardScrollHost moveScroll;
     private readonly List<(int Species, PictureBox Image)> pictures = [];
     private readonly Dictionary<int, Bitmap?> cartridgePictures = [];
     private RubyWikiCatalog catalog = RubyWikiCatalog.Standard;
@@ -40,24 +43,37 @@ internal sealed class PokeWikiForm : ToolWindow
     private string? requestedRom;
     private RubyWikiPokemon? selected;
     private bool updatingSpecies;
+    private int evolutionContentHeight;
 
     public PokeWikiForm(RubySprites sprites, Image? placeholder) : base("PokéWiki · Pokémon Rubin", new Size(936, 720), resizable: true)
     {
         this.sprites = sprites;
         this.placeholder = placeholder;
-        this.MinimumSize = new Size(730, 540);
+        this.MinimumSize = new Size(790, 640);
         this.name.Font = ArticleFont;
         this.search.Dock = DockStyle.Fill;
         this.search.Margin = new Padding(0, 5, 0, 6);
         this.species.ItemHeight = 28;
         this.empty.TextAlign = ContentAlignment.MiddleCenter;
+        this.speciesScroll = new DashboardScrollHost(this.species, _ => this.species.Items.Count * this.species.ItemHeight, scrollWithDocumentKeys: false)
+        {
+            Dock = DockStyle.Fill,
+            TabStop = false,
+        };
+        this.evolutionScroll = new DashboardScrollHost(this.evolutions, _ => this.evolutionContentHeight) { Dock = DockStyle.Fill };
+        this.moveScroll = new DashboardScrollHost(this.learnset,
+            _ => this.learnset.ColumnHeadersHeight + this.learnset.Rows.GetRowsHeight(DataGridViewElementStates.Visible), scrollWithDocumentKeys: false)
+        {
+            Dock = DockStyle.Fill,
+            TabStop = false,
+        };
 
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 218));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.Controls.Add(this.BuildNavigation(), 0, 0);
         var page = new Panel { Dock = DockStyle.Fill, Margin = new Padding(10, 0, 0, 0) };
-        this.article.RowStyles.Add(new RowStyle(SizeType.Absolute, 122));
+        this.article.RowStyles.Add(new RowStyle(SizeType.Absolute, 178));
         this.article.RowStyles.Add(this.evolutionHeight);
         this.article.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         this.article.Controls.Add(this.BuildOverview(), 0, 0);
@@ -72,7 +88,9 @@ internal sealed class PokeWikiForm : ToolWindow
         this.species.DrawItem += this.DrawSpecies;
         this.species.SelectedIndexChanged += (_, _) =>
         {
-            if (!this.updatingSpecies) this.Display(this.species.SelectedItem as RubyWikiPokemon);
+            if (this.updatingSpecies) return;
+            this.RevealSpecies();
+            this.Display(this.species.SelectedItem as RubyWikiPokemon);
         };
         this.search.TextChanged += (_, _) =>
         {
@@ -199,7 +217,7 @@ internal sealed class PokeWikiForm : ToolWindow
         title.Dock = DockStyle.Fill;
         navigation.Controls.Add(title, 0, 0);
         navigation.Controls.Add(this.search, 0, 1);
-        navigation.Controls.Add(this.species, 0, 2);
+        navigation.Controls.Add(this.speciesScroll, 0, 2);
         navigation.Controls.Add(this.searchStatus, 0, 3);
         card.Controls.Add(navigation);
         return card;
@@ -208,33 +226,27 @@ internal sealed class PokeWikiForm : ToolWindow
     private ToolCard BuildOverview()
     {
         var card = new ToolCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(12, 8, 12, 8) };
-        var overview = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
-        overview.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 82));
+        var overview = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        overview.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88));
         overview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-        overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
-        overview.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
-        overview.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        overview.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270));
+        var identity = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = Padding.Empty };
+        identity.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        identity.RowStyles.Add(new RowStyle(SizeType.Absolute, 33));
+        identity.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        identity.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        this.name.AutoEllipsis = true;
         this.name.Dock = DockStyle.Fill;
         this.name.Margin = Padding.Empty;
+        this.name.TextAlign = ContentAlignment.MiddleLeft;
+        this.source.AutoEllipsis = true;
+        this.source.TextAlign = ContentAlignment.TopLeft;
         overview.Controls.Add(this.portrait, 0, 0);
-        overview.SetRowSpan(this.portrait, 4);
-        overview.Controls.Add(this.name, 1, 0);
-        overview.Controls.Add(this.types, 1, 1);
-        overview.Controls.Add(this.source, 1, 2);
-
-        string[] statNames = ["KP", "Angriff", "Verteid.", "Sp.-Ang.", "Sp.-Vert.", "Initiative"];
-        var stats = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = statNames.Length, RowCount = 1, Margin = Padding.Empty };
-        for (int i = 0; i < statNames.Length; i++)
-        {
-            stats.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / statNames.Length));
-            this.statValues[i] = TextLabel(statNames[i], DashboardTheme.Text);
-            this.statValues[i].TextAlign = ContentAlignment.MiddleCenter;
-            this.statValues[i].BackColor = DashboardTheme.Panel;
-            this.statValues[i].Margin = new Padding(0, 1, 5, 0);
-            stats.Controls.Add(this.statValues[i], i, 0);
-        }
-        overview.Controls.Add(stats, 1, 3);
+        identity.Controls.Add(this.name, 0, 1);
+        identity.Controls.Add(this.types, 0, 2);
+        identity.Controls.Add(this.source, 0, 3);
+        overview.Controls.Add(identity, 1, 0);
+        overview.Controls.Add(this.stats, 2, 0);
         card.Controls.Add(overview);
         return card;
     }
@@ -245,7 +257,7 @@ internal sealed class PokeWikiForm : ToolWindow
         var heading = Heading("Entwicklungen");
         heading.Dock = DockStyle.Top;
         heading.Height = 26;
-        card.Controls.Add(this.evolutions);
+        card.Controls.Add(this.evolutionScroll);
         card.Controls.Add(heading);
         return card;
     }
@@ -272,7 +284,7 @@ internal sealed class PokeWikiForm : ToolWindow
         this.moveSummary.Padding = new Padding(0, 5, 0, 0);
         this.moveEffect.TextAlign = ContentAlignment.TopLeft;
         layout.Controls.Add(header, 0, 0);
-        layout.Controls.Add(this.learnset, 0, 1);
+        layout.Controls.Add(this.moveScroll, 0, 1);
         layout.Controls.Add(this.moveSummary, 0, 2);
         layout.Controls.Add(this.moveEffect, 0, 3);
         card.Controls.Add(layout);
@@ -287,7 +299,10 @@ internal sealed class PokeWikiForm : ToolWindow
             AccessibleName = "Lernliste",
             BackgroundColor = DashboardTheme.Background,
             BorderStyle = BorderStyle.None,
+            ScrollBars = ScrollBars.None,
             GridColor = DashboardTheme.Border,
+            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
             RowHeadersVisible = false,
             ReadOnly = true,
             ShowCellToolTips = true,
@@ -306,7 +321,7 @@ internal sealed class PokeWikiForm : ToolWindow
         {
             BackColor = DashboardTheme.Background,
             ForeColor = DashboardTheme.Text,
-            SelectionBackColor = DashboardTheme.Border,
+            SelectionBackColor = DashboardTheme.Panel,
             SelectionForeColor = DashboardTheme.Text,
             Padding = new Padding(6, 0, 0, 0),
         };
@@ -315,17 +330,23 @@ internal sealed class PokeWikiForm : ToolWindow
             BackColor = DashboardTheme.Panel,
             ForeColor = DashboardTheme.Muted,
         };
+        grid.AlternatingRowsDefaultCellStyle.BackColor = DashboardTheme.Surface;
         grid.Columns.AddRange(
-            Column("Lernweg", 92), Column("Attacke", 120, fill: true), Column("Typ", 90), Column("Stärke", 77));
+            Column("Lernweg", 77), Column("Attacke", 110, fill: true), Column("Typ", 82),
+            Column("Stärke", 63, numeric: true), Column("Genauigkeit", 103, numeric: true), Column("AP", 43, numeric: true));
         return grid;
 
-        static DataGridViewTextBoxColumn Column(string title, int width, bool fill = false) => new()
+        static DataGridViewTextBoxColumn Column(string title, int width, bool fill = false, bool numeric = false) => new()
         {
             HeaderText = title,
             Width = width,
             MinimumWidth = width,
             SortMode = DataGridViewColumnSortMode.NotSortable,
             AutoSizeMode = fill ? DataGridViewAutoSizeColumnMode.Fill : DataGridViewAutoSizeColumnMode.None,
+            DefaultCellStyle = new DataGridViewCellStyle
+            {
+                Alignment = numeric ? DataGridViewContentAlignment.MiddleCenter : DataGridViewContentAlignment.MiddleLeft,
+            },
         };
     }
 
@@ -348,7 +369,16 @@ internal sealed class PokeWikiForm : ToolWindow
         }
 
         this.searchStatus.Text = matches.Length == 1 ? "1 Pokémon" : $"{matches.Length} Pokémon";
+        this.speciesScroll.ResizeDocument();
+        this.speciesScroll.ScrollToTop();
+        this.RevealSpecies();
         this.Display(this.species.SelectedItem as RubyWikiPokemon);
+    }
+
+    private void RevealSpecies()
+    {
+        if (this.species.SelectedIndex >= 0)
+            this.speciesScroll.RevealVertical(this.species.SelectedIndex * this.species.ItemHeight, this.species.ItemHeight);
     }
 
     private void DrawSpecies(object? sender, DrawItemEventArgs args)
@@ -372,18 +402,8 @@ internal sealed class PokeWikiForm : ToolWindow
         this.empty.Visible = entry is null;
         if (entry is null) return;
         this.name.Text = $"#{entry.NationalDex:000}  {entry.Name}";
-        this.types.Text = string.Join(" · ", new[] { entry.Type1, entry.Type2 }.Distinct().Select(RubyWikiCatalog.TypeName)) + "  ·  Basiswerte";
-        var stat = entry.Details.BaseStats;
-        string[] values = [$"KP {stat.Hp}", $"Angr. {stat.Attack}", $"Vert. {stat.Defense}",
-            $"SpA {stat.SpecialAttack}", $"SpV {stat.SpecialDefense}", $"Init. {stat.Speed}"];
-        string[] labels = ["KP", "Angriff", "Verteidigung", "Spezial-Angriff", "Spezial-Verteidigung", "Initiative"];
-        int[] scores = [stat.Hp, stat.Attack, stat.Defense, stat.SpecialAttack, stat.SpecialDefense, stat.Speed];
-        for (int i = 0; i < values.Length; i++)
-        {
-            this.statValues[i].Text = values[i];
-            this.statValues[i].AccessibleName = $"{labels[i]} {scores[i]}";
-        }
-
+        this.types.Text = string.Join(" · ", new[] { entry.Type1, entry.Type2 }.Distinct().Select(RubyWikiCatalog.TypeName));
+        this.stats.ShowStats(entry.Details.BaseStats);
         this.pictures.Clear();
         this.pictures.Add((entry.Species, this.portrait));
         this.ShowEvolutions(entry);
@@ -394,9 +414,12 @@ internal sealed class PokeWikiForm : ToolWindow
     private void ShowEvolutions(RubyWikiPokemon entry)
     {
         foreach (Control old in this.evolutions.Controls.Cast<Control>().ToArray()) old.Dispose();
-        RubyWikiEvolution[] links = this.catalog.Evolutions(entry.Species).ToArray();
-        this.evolutionHeight.Height = links.Length == 0 ? 79 : 49 + Math.Min(links.Length, 3) * 47;
-        if (links.Length == 0)
+        var links = this.catalog.EvolutionFamily(entry.Species);
+        this.evolutionHeight.Height = links.Count == 0 ? 79 : 51 + Math.Min(links.Count, 3) * 47;
+        this.evolutionContentHeight = Math.Max(32, links.Count * 47);
+        this.evolutionScroll.ScrollToTop();
+        this.evolutionScroll.ResizeDocument();
+        if (links.Count == 0)
         {
             this.evolutions.Controls.Add(TextLabel("Keine Entwicklung.", DashboardTheme.Muted));
             return;
@@ -407,20 +430,19 @@ internal sealed class PokeWikiForm : ToolWindow
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Dock = DockStyle.Top,
-            RowCount = links.Length,
+            RowCount = links.Count,
             ColumnCount = 3,
+            Margin = Padding.Empty,
         };
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 133));
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 133));
-        for (int i = 0; i < links.Length; i++)
+        for (int i = 0; i < links.Count; i++)
         {
             var edge = links[i];
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute, 47));
             rows.Controls.Add(this.EvolutionStage(edge.From), 0, i);
-            var requirement = TextLabel($"→  {edge.Requirement}", DashboardTheme.Muted);
-            requirement.Padding = new Padding(5, 0, 4, 0);
-            rows.Controls.Add(requirement, 1, i);
+            rows.Controls.Add(new EvolutionCondition(edge.Requirement), 1, i);
             rows.Controls.Add(this.EvolutionStage(edge.To), 2, i);
         }
         this.evolutions.Controls.Add(rows);
@@ -475,33 +497,63 @@ internal sealed class PokeWikiForm : ToolWindow
         foreach (var (source, id) in moves)
         {
             if (this.catalog.Move(id) is not { } move) continue;
-            int index = this.learnset.Rows.Add(source, move.Name, move.TypeName, move.PowerText);
+            string accuracy = move.Accuracy == 0 ? "–" : $"{move.Accuracy} %";
+            int index = this.learnset.Rows.Add(source, move.Name, move.TypeName, move.PowerText, accuracy, move.Pp);
             var row = this.learnset.Rows[index];
             row.Tag = move;
-            string tooltip = $"{move.Name} · {move.TypeName} · {move.Category}\n{MoveStats(move)}\n{move.Description}";
+            string priority = move.Priority == 0 ? string.Empty : $" · Priorität {move.Priority:+0;-0}";
+            string tooltip = $"{move.Category}{priority}\n{move.Description}";
             foreach (DataGridViewCell cell in row.Cells) cell.ToolTipText = tooltip;
         }
+        this.moveScroll.ResizeDocument();
+        this.moveScroll.ScrollToTop();
         if (this.learnset.Rows.Count > 0) this.learnset.CurrentCell = this.learnset.Rows[0].Cells[1];
         this.ShowSelectedMove();
     }
 
     private void ShowSelectedMove()
     {
-        if (this.learnset.CurrentRow?.Tag is RubyWikiMove move)
+        if (this.learnset.CurrentRow is { Tag: RubyWikiMove move } row)
         {
-            this.moveSummary.Text = $"{move.Name} · {move.Category}  |  {MoveStats(move)}";
+            this.moveSummary.Text = move.Name;
             this.moveEffect.Text = move.Description;
+            this.moveScroll.RevealVertical(this.learnset.ColumnHeadersHeight + row.Index * row.Height, row.Height);
             return;
         }
         this.moveSummary.Text = "Keine Attacken für diese Lernmethode.";
         this.moveEffect.Text = string.Empty;
     }
 
-    private static string MoveStats(RubyWikiMove move)
+    private sealed class EvolutionCondition : Label
     {
-        string accuracy = move.Accuracy == 0 ? "–" : $"{move.Accuracy} %";
-        string priority = move.Priority == 0 ? string.Empty : $" · Priorität {move.Priority:+0;-0}";
-        string power = move.PowerText.EndsWith(" KP", StringComparison.Ordinal) ? $"Fester Schaden {move.PowerText}" : $"Stärke {move.PowerText}";
-        return $"{power} · Genauigkeit {accuracy} · AP {move.Pp}{priority}";
+        public EvolutionCondition(string text)
+        {
+            this.Text = text;
+            this.Dock = DockStyle.Fill;
+            this.TextAlign = ContentAlignment.MiddleCenter;
+            this.ForeColor = DashboardTheme.Muted;
+            this.Padding = new Padding(29, 0, 29, 0);
+            this.Margin = Padding.Empty;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var pen = new Pen(DashboardTheme.Accent, 1.6f) { LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
+            float middle = this.Height / 2f;
+            float center = this.Width / 2f;
+            int textWidth = TextRenderer.MeasureText(this.Text, this.Font, new Size(Math.Max(1, this.Width - this.Padding.Horizontal), 0),
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak).Width;
+            float gap = Math.Min(center - 23, textWidth / 2f + 10);
+            DrawArrow(center - gap - 17, center - gap);
+            DrawArrow(center + gap, center + gap + 17);
+
+            void DrawArrow(float start, float end)
+            {
+                e.Graphics.DrawLine(pen, start, middle, end, middle);
+                e.Graphics.DrawLines(pen, [new PointF(end - 5, middle - 4), new PointF(end, middle), new PointF(end - 5, middle + 4)]);
+            }
+        }
     }
 }
