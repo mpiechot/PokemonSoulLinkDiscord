@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Include="..\SoulLink.Demo\SyntheticPokemon.cs" Link="Fixtures\SyntheticPokemon.cs" />
+    <Compile Include="..\SoulLink.Player\RomGenerator.cs" Link="Player\RomGenerator.cs" />
   </ItemGroup>
 
   <ItemGroup>
