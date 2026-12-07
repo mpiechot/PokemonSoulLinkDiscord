@@ -5,32 +5,28 @@ namespace SoulLink.Player;
 internal sealed class RubySprites(string directory, string? cache = null, HttpClient? source = null) : IDisposable
 {
     private const string SpriteSource = "https://raw.githubusercontent.com/PokeAPI/sprites/c0542f7c51215d9672439012838c99f520596cbd/sprites/";
-    private const string EnergySource = "https://www.pokepedia.fr/Sp%C3%A9cial:Chemin_du_fichier/";
     private const int ImageLimit = 256 * 1024;
     private static readonly HttpClient Http = new();
-    private static readonly Dictionary<string, (string Energy, string Label)> EnergyTypes = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, (int Id, string? LegacyFile)> TypeArtwork = new(StringComparer.Ordinal)
     {
-        ["normal"] = ("Incolore", "Normal"),
-        ["fighting"] = ("Combat", "Kampf"),
-        ["steel"] = ("Métal", "Stahl"),
-        ["fire"] = ("Feu", "Feuer"),
-        ["water"] = ("Eau", "Wasser"),
-        ["grass"] = ("Plante", "Pflanze"),
-        ["electric"] = ("Électrique", "Elektro"),
-        ["psychic"] = ("Psy", "Psycho"),
-        ["dragon"] = ("Dragon", "Drache"),
-        ["dark"] = ("Obscurité", "Unlicht"),
-        ["fairy"] = ("Fée", "Fee"),
-    };
-    private static readonly Dictionary<string, (int Id, string Label)> GameTypes = new(StringComparer.Ordinal)
-    {
-        ["flying"] = (3, "Flug"),
-        ["poison"] = (4, "Gift"),
-        ["ground"] = (5, "Boden"),
-        ["rock"] = (6, "Gestein"),
-        ["bug"] = (7, "Käfer"),
-        ["ghost"] = (8, "Geist"),
-        ["ice"] = (15, "Eis"),
+        ["normal"] = (1, "Incolore"),
+        ["fighting"] = (2, "Combat"),
+        ["flying"] = (3, null),
+        ["poison"] = (4, null),
+        ["ground"] = (5, null),
+        ["rock"] = (6, null),
+        ["bug"] = (7, null),
+        ["ghost"] = (8, null),
+        ["steel"] = (9, "Métal"),
+        ["fire"] = (10, "Feu"),
+        ["water"] = (11, "Eau"),
+        ["grass"] = (12, "Plante"),
+        ["electric"] = (13, "Électrique"),
+        ["psychic"] = (14, "Psy"),
+        ["ice"] = (15, null),
+        ["dragon"] = (16, "Dragon"),
+        ["dark"] = (17, "Obscurité"),
+        ["fairy"] = (18, "Fée"),
     };
 
     private readonly Dictionary<string, Bitmap?> loaded = new(StringComparer.Ordinal);
@@ -48,12 +44,9 @@ internal sealed class RubySprites(string directory, string? cache = null, HttpCl
 
     public (Image? Image, string Label) TypeIcon(string type)
     {
-        if (GameTypes.TryGetValue(type, out var game))
-            return (this.Load(Path.Combine("type-icons", type + ".png"),
-                $"{SpriteSource}types/generation-viii/legends-arceus/small/{game.Id}.png"), game.Label);
-        if (!EnergyTypes.TryGetValue(type, out var entry)) return (null, type);
-        string filename = Uri.EscapeDataString($"Miniature_Type_{entry.Energy}_(flat)_JCC.svg");
-        return (this.Load(Path.Combine("tcg-icons", entry.Energy + ".png"), $"{EnergySource}{filename}?width=120"), entry.Label);
+        if (!TypeArtwork.TryGetValue(type, out var entry)) return (null, type);
+        string key = entry.LegacyFile is { } legacy ? Path.Combine("tcg-icons", legacy + ".png") : Path.Combine("type-icons", type + ".png");
+        return (this.Load(key, $"{SpriteSource}types/generation-viii/legends-arceus/small/{entry.Id}.png"), RubyWikiCatalog.TypeName(type));
     }
 
     public Image? FindItem(string name) => this.Load(Path.Combine("items", name + ".png"), $"{SpriteSource}items/{name}.png");

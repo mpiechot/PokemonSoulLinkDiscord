@@ -565,23 +565,24 @@ internal static class DockSmokeTest
         string cache = Path.Combine(home, "Artwork");
         using var sprites = new RubySprites(Path.Combine(home, "ArtworkInput"), cache, client);
         var pikachu = RubyDashboardCatalog.Appearance(25)!;
-        foreach (string type in new[] { "electric", "normal", "flying", "ground", "rock", "fighting" })
+        foreach (string type in new[] { "electric", "normal", "flying", "ground", "rock", "fighting", "water", "grass" })
             sprites.TypeIcon(type);
         sprites.Find(pikachu, false);
 
         using var offline = new RubySprites(cache);
         string[] artwork = ["tcg-icons/Électrique.png", "tcg-icons/Combat.png", "tcg-icons/Incolore.png",
-            "type-icons/flying.png", "type-icons/ground.png", "type-icons/rock.png", "25.png"];
+            "tcg-icons/Eau.png", "tcg-icons/Plante.png", "type-icons/flying.png", "type-icons/ground.png", "type-icons/rock.png", "25.png"];
         while (artwork.Any(file => new FileInfo(Path.Combine(cache, file)) is not { Exists: true, Length: > 0 }))
             await Task.Delay(20, cancellationToken);
 
         if (offline.TypeIcon("electric") is not { Image.Width: 24, Label: "Elektro" } || offline.Find(pikachu, false)?.Width != 24)
             throw new InvalidOperationException("A downloaded type symbol or Pokémon sprite could not be reused offline.");
-        var expected = new[] { ("ground", "Boden"), ("rock", "Gestein"), ("fighting", "Kampf"), ("normal", "Normal"), ("flying", "Flug") };
+        var expected = new[] { ("ground", "Boden"), ("rock", "Gestein"), ("fighting", "Kampf"), ("normal", "Normal"),
+            ("flying", "Flug"), ("water", "Wasser"), ("grass", "Pflanze") };
         var rendered = expected.Select(pair => offline.TypeIcon(pair.Item1)).ToArray();
         if (rendered.Where((icon, index) => icon.Image?.Width != 24 || icon.Label != expected[index].Item2).Any() ||
             rendered.Select(icon => icon.Image).Distinct().Count() != expected.Length)
-            throw new InvalidOperationException("The distinct types displayed for Geodude and Pidgeot must have separate symbols.");
+            throw new InvalidOperationException("Every requested type, including Water and Grass, must have a separate PNG symbol.");
     }
 
     internal static void VerifyEmulatorProcessCheck(string home)
@@ -1207,6 +1208,7 @@ internal static class DockSmokeTest
         VerifySidebarResize();
         VerifyLiveBattlePanel(runtime.Status(), home);
         WriteTypeIconFixture(home, "tcg-icons", "Plante.png");
+        WriteTypeIconFixture(home, "tcg-icons", "Électrique.png");
         WriteTypeIconFixture(home, "type-icons", "poison.png");
         string launcherHome = Path.Combine(home, "Launcher");
         var profiles = new PlayerProfileLibrary(launcherHome);
@@ -1500,6 +1502,11 @@ internal static class DockSmokeTest
         if (typeIcons.Controls.OfType<PictureBox>().Count(icon => icon.Visible) != 1)
             throw new InvalidOperationException("A single-type Pokémon must show one icon.");
 
+        filter.Text = "#007";
+        if (typeIcons.Controls.OfType<PictureBox>().Any(icon => icon.Visible) ||
+            !typeIcons.Controls.OfType<Label>().Any(label => label.Visible && label.Text == "Wasser"))
+            throw new InvalidOperationException("The wiki must keep the actual type visible when artwork is unavailable.");
+
         filter.Text = "Evoli";
         var learning = Descendants(wiki).OfType<DashboardComboBox>().Single();
         learning.SelectedIndex = 2;
@@ -1724,17 +1731,14 @@ internal static class DockSmokeTest
         {
             var uri = request.RequestUri!;
             string path = Uri.UnescapeDataString(uri.AbsolutePath);
-            bool symbol = uri.Host == "www.pokepedia.fr" && uri.Query == "?width=120" &&
-                path is "/Spécial:Chemin_du_fichier/Miniature_Type_Combat_(flat)_JCC.svg" or
-                    "/Spécial:Chemin_du_fichier/Miniature_Type_Électrique_(flat)_JCC.svg" or
-                    "/Spécial:Chemin_du_fichier/Miniature_Type_Incolore_(flat)_JCC.svg";
-            bool game = uri.Host == "raw.githubusercontent.com" &&
-                (path.EndsWith("/legends-arceus/small/3.png", StringComparison.Ordinal) ||
-                 path.EndsWith("/legends-arceus/small/5.png", StringComparison.Ordinal) ||
-                 path.EndsWith("/legends-arceus/small/6.png", StringComparison.Ordinal));
+            const string typePath = "/legends-arceus/small/";
+            string[] expected = ["1.png", "2.png", "3.png", "5.png", "6.png", "11.png", "12.png", "13.png"];
+            int symbolStart = path.IndexOf(typePath, StringComparison.Ordinal);
+            bool symbol = uri.Host == "raw.githubusercontent.com" && symbolStart >= 0 &&
+                expected.Contains(path[(symbolStart + typePath.Length)..], StringComparer.Ordinal);
             bool pokemon = uri.Host == "raw.githubusercontent.com" &&
                 path.EndsWith("/pokemon/versions/generation-iii/ruby-sapphire/25.png", StringComparison.Ordinal);
-            if (!symbol && !pokemon && !game)
+            if (!symbol && !pokemon)
                 throw new InvalidOperationException($"Unexpected artwork request: {request.RequestUri}.");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(png) });
         }
