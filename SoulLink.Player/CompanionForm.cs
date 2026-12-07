@@ -159,7 +159,7 @@ internal sealed class CompanionForm : PlayerWindow
         gameButton.Name = "GameMenu";
         this.programMenu.BackColor = DashboardTheme.Panel;
         this.programMenu.ForeColor = DashboardTheme.Text;
-        this.programMenu.Renderer = new ToolStripProfessionalRenderer(new ProgramMenuColors());
+        this.programMenu.Renderer = new ProgramMenuRenderer();
         this.gameMenu.BackColor = this.programMenu.BackColor;
         this.gameMenu.ForeColor = this.programMenu.ForeColor;
         this.gameMenu.Renderer = this.programMenu.Renderer;
@@ -448,11 +448,19 @@ internal sealed class CompanionForm : PlayerWindow
                 $"Version {offer.Version} ist verfügbar. Speichere zuerst im Spiel. SoulLink beendet mGBA und startet nach der Installation neu.",
                 "Update installieren")) return;
 
-            this.updateStatus = $"Update {offer.Version} wird heruntergeladen …";
-            this.Render();
+            this.updateStatus = $"Update {offer.Version} wird heruntergeladen … 0 %";
+            this.status.Text = this.updateStatus;
             using var download = CancellationTokenSource.CreateLinkedTokenSource(this.updateLifetime.Token);
             download.CancelAfter(TimeSpan.FromMinutes(12));
-            var staged = await service.StageAsync(offer, download.Token);
+            var progress = new Progress<int>(percent =>
+            {
+                if (!this.checkingUpdate || this.closing || this.IsDisposed) return;
+                this.updateStatus = percent == 100
+                    ? $"Update {offer.Version} wird geprüft …"
+                    : $"Update {offer.Version} wird heruntergeladen … {percent} %";
+                this.status.Text = this.updateStatus;
+            });
+            var staged = await service.StageAsync(offer, progress, download.Token);
             if (this.closing || this.IsDisposed || PlayerInstance.HasTestPlayers())
             {
                 PlayerUpdater.CleanStage(staged.Directory);
@@ -908,6 +916,29 @@ internal sealed class CompanionForm : PlayerWindow
         else if (side != 0) message.Result = side < 0 ? 10 : 11;
     }
 
+    private sealed class ProgramMenuRenderer() : ToolStripProfessionalRenderer(new ProgramMenuColors())
+    {
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Enabled || !(e.Item.Selected || e.Item.Pressed))
+            {
+                base.OnRenderMenuItemBackground(e);
+                return;
+            }
+
+            var bounds = new Rectangle(Point.Empty, e.Item.Size);
+            bounds.Inflate(-2, -1);
+            using var brush = new SolidBrush(DashboardTheme.Border);
+            e.Graphics.FillRectangle(brush, bounds);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            if (e.Item?.Enabled == true) e.ArrowColor = DashboardTheme.Text;
+            base.OnRenderArrow(e);
+        }
+    }
+
     private sealed class ProgramMenuColors : ProfessionalColorTable
     {
         public override Color ToolStripDropDownBackground => DashboardTheme.Panel;
@@ -1182,8 +1213,8 @@ internal sealed class CompanionForm : PlayerWindow
             }) + ")"
             : view.Registered ? view.Player : this.profile is null ? "Lokaler Spieltest" : "Run-Anmeldung";
         if (!running) registration = this.profile is { } profile ? profile.Label ?? "SoulLink" : "SoulLink";
-        this.status.Text = this.shutdownError ?? this.joinError ?? (!running ? this.gameError : null) ??
-            (DateTimeOffset.UtcNow < this.stateFeedbackUntil ? this.stateFeedback : null) ?? this.updateStatus ?? this.runtime.TradeHint ??
+        this.status.Text = this.shutdownError ?? this.updateStatus ?? this.joinError ?? (!running ? this.gameError : null) ??
+            (DateTimeOffset.UtcNow < this.stateFeedbackUntil ? this.stateFeedback : null) ?? this.runtime.TradeHint ??
             (this.instanceLabel is { } label ? $"{label} | {registration}" : registration);
         this.SetConnection(this.runConnection, running && view.Run is not null && !view.IsLocalRun,
             !running ? "Kein Run geöffnet." : view.IsLocalRun && !view.Registered ? "Lokal. Für einen Run beitreten." : "Offline. Run-Server prüfen.");

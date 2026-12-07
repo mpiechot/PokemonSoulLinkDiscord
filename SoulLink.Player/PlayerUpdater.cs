@@ -25,7 +25,7 @@ internal sealed class PlayerUpdater : IDisposable
 
     public Task<PlayerUpdateManifest?> CheckAsync(CancellationToken cancellationToken) => this.client.CheckAsync(cancellationToken);
 
-    public async Task<StagedPlayerUpdate> StageAsync(PlayerUpdateManifest manifest, CancellationToken cancellationToken)
+    public async Task<StagedPlayerUpdate> StageAsync(PlayerUpdateManifest manifest, IProgress<int> progress, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(StageRoot);
         if ((File.GetAttributes(StageRoot) & FileAttributes.ReparsePoint) != 0)
@@ -37,7 +37,7 @@ internal sealed class PlayerUpdater : IDisposable
             string candidate = Path.Combine(directory, PackageName);
             await using (var file = new FileStream(candidate, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 131072, FileOptions.Asynchronous))
             {
-                await this.client.DownloadAsync(manifest, file, cancellationToken);
+                await this.client.DownloadAsync(manifest, file, cancellationToken, progress);
             }
             await File.WriteAllTextAsync(Path.Combine(directory, ManifestName), Protocol.Serialize(manifest), cancellationToken);
             return new StagedPlayerUpdate(directory, manifest);
