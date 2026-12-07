@@ -12,6 +12,8 @@ internal sealed class EmulatorDock(Panel surface) : IDisposable
     private const int Child = 0x40000000;
     private const int Popup = unchecked((int)0x80000000);
     private const int WindowFrame = 0x00CF0000;
+    private const uint NoSize = 0x0001;
+    private const uint NoMove = 0x0002;
     private const uint NoActivate = 0x0010;
     private const uint NoZOrder = 0x0004;
     private const uint FrameChanged = 0x0020;
@@ -52,11 +54,22 @@ internal sealed class EmulatorDock(Panel surface) : IDisposable
 
         int style = GetWindowLong(candidate, StyleIndex);
         if (style == 0) return false;
-        SetWindowLong(candidate, StyleIndex, (style & ~(Popup | WindowFrame)) | Child);
+        int framelessStyle = style & ~(Popup | WindowFrame);
+        SetWindowLong(candidate, StyleIndex, framelessStyle);
+        // Qt refreshes its cached frame margins only while the native window is top-level.
+        if (!RefreshFrame(candidate))
+        {
+            SetWindowLong(candidate, StyleIndex, style);
+            RefreshFrame(candidate);
+            return false;
+        }
+
+        SetWindowLong(candidate, StyleIndex, framelessStyle | Child);
         SetParent(candidate, surface.Handle);
         if (GetParent(candidate) != surface.Handle)
         {
             SetWindowLong(candidate, StyleIndex, style);
+            RefreshFrame(candidate);
             return false;
         }
 
@@ -68,6 +81,9 @@ internal sealed class EmulatorDock(Panel surface) : IDisposable
     }
 
     public void Resize() => this.Resize(0);
+
+    private static bool RefreshFrame(nint handle) =>
+        SetWindowPos(handle, 0, 0, 0, 0, 0, NoSize | NoMove | NoActivate | NoZOrder | FrameChanged);
 
     private void Resize(uint flags)
     {
