@@ -1397,6 +1397,8 @@ internal static class DockSmokeTest
         if (!generator.Available || !generator.Enabled || !update.Available || !update.Enabled)
             throw new InvalidOperationException("The ROM generator and update help must be reachable before connecting to a run.");
 
+        VerifyMenuSelectionColor(player, items[0]);
+        VerifyMenuSelectionColor(player, update);
         VerifyDialog(generator, "ROM-Generator", dialog => dialog is RomGeneratorForm);
         VerifyDialog(update, "SoulLink-Update", dialog => Descendants(dialog).OfType<Label>()
             .Any(label => label.Text.Contains("Hauptfenster", StringComparison.Ordinal)));
@@ -1422,12 +1424,33 @@ internal static class DockSmokeTest
         if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions[0].Enabled || actions[1].Enabled ||
             Descendants(player).OfType<Button>().Any(button => button.Text is "Karte" or "PokéWiki"))
             throw new InvalidOperationException("Game must offer all five actions directly and gate save and load until the game is ready.");
+        VerifyMenuSelectionColor(player, actions[2]);
         actions[2].PerformClick();
         var map = player.OwnedForms.OfType<RubyMapForm>().Single();
         map.Close();
         Application.DoEvents();
         if (!map.IsDisposed || player.IsDisposed) throw new InvalidOperationException("Closing the idle map must keep the player open.");
         VerifyPokeWiki(player, actions[3], home);
+    }
+
+    private static void VerifyMenuSelectionColor(CompanionForm player, ToolStripMenuItem item)
+    {
+        var menu = (ToolStripDropDown)item.Owner!;
+        menu.Show(player, new Point(12, 38));
+        try
+        {
+            item.Select();
+            if (!item.Selected) throw new InvalidOperationException("The menu item could not be selected.");
+            using var painting = new Bitmap(item.Width, item.Height);
+            using var graphics = Graphics.FromImage(painting);
+            menu.Renderer.DrawMenuItemBackground(new ToolStripItemRenderEventArgs(graphics, item));
+            if (painting.GetPixel(item.Width / 2, item.Height / 2).ToArgb() != DashboardTheme.Border.ToArgb())
+                throw new InvalidOperationException("Selected menu items must have a dark background with readable text.");
+        }
+        finally
+        {
+            menu.Close();
+        }
     }
 
     private static void VerifyPokeWiki(CompanionForm player, ToolStripMenuItem launch, string home)

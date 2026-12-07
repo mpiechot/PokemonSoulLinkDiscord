@@ -18,8 +18,28 @@ public sealed class PlayerUpdateTests
         var client = Client(http, key, new Version(1, 0, 0));
         Assert.Equal(signed, await client.CheckAsync(CancellationToken.None));
         using var output = new MemoryStream();
-        await client.DownloadAsync(signed, output, CancellationToken.None);
+        var progress = new DownloadProgress();
+        await client.DownloadAsync(signed, output, CancellationToken.None, progress);
         Assert.Equal(package, output.ToArray());
+        Assert.Equal([100], progress.Values);
+    }
+
+    [Fact]
+    public async Task ReportsPartialProgressAndStopsWhenTheDownloadStalls()
+    {
+        using var key = RSA.Create(2048);
+        byte[] package = [1, 2];
+        using var http = new HttpClient(new Response(_ => new StreamContent(new StalledDownload())));
+        var client = new PlayerReleaseClient(http, new Uri("https://example.test"),
+            Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()), new Version(1, 0, 0), TimeSpan.FromMilliseconds(50));
+        using var output = new MemoryStream();
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var progress = new DownloadProgress();
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            client.DownloadAsync(Sign(key, "1.1.0", package), output, bound.Token, progress));
+        Assert.Contains("keine weiteren Updatedaten", error.Message);
+        Assert.Equal([50], progress.Values);
+        Assert.Equal(new byte[] { 1 }, output.ToArray());
     }
 
     [Theory]
@@ -86,5 +106,22 @@ public sealed class PlayerUpdateTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content(request.RequestUri!.AbsolutePath) });
+    }
+
+    private sealed class DownloadProgress : IProgress<int>
+    {
+        public List<int> Values { get; } = [];
+
+        public void Report(int value) => this.Values.Add(value);
+    }
+
+    private sealed class StalledDownload() : MemoryStream(new byte[] { 1, 2 })
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (this.Position == 0) return await base.ReadAsync(buffer[..1], cancellationToken);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
     }
 }
