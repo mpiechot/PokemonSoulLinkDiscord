@@ -187,7 +187,25 @@ internal sealed class ItemBridge
             "full" => $"Für 99 Stück ist im {storage} zu wenig Platz.",
             "storage" => $"Das {storage} dieses Spielstands konnte nicht sicher gelesen werden.",
             "location" => "Schließe das Spielmenü und kehre ins Spielfeld zurück.",
+            "candy-busy" => "Warte, bis die Sonderbonbon-Serie beendet ist.",
             _ => $"Spielstand oder Verbindung hat sich geändert. Prüfe das {storage}.",
+        });
+    }
+
+    public async Task<int> RareCandyAsync(int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, 99);
+        var outcome = await this.SendAsync("CANDY", count, cancellationToken);
+        if (outcome is { Status: "ok", Quantity: >= 0 and <= 1980 } && (count == 0 || outcome.Quantity == count))
+            return outcome.Quantity.Value;
+        throw new InvalidOperationException(outcome.Status switch
+        {
+            "candy-menu" => "Wähle im Beutel beim Sonderbonbon „O.K.“. Öffne die Mengenwahl, sobald das Spiel nach dem Pokémon fragt.",
+            "candy-stock" => $"Im Beutel sind noch {outcome.Quantity} Sonderbonbons.",
+            "candy-busy" => "Eine Sonderbonbon-Serie läuft bereits.",
+            "candy-unsupported" => "Die Mengenwahl ist für diese Rubin-ROM nicht verfügbar.",
+            _ => "Spielstand oder Verbindung hat sich geändert. Öffne die Mengenwahl erneut.",
         });
     }
 

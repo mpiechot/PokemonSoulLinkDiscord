@@ -3,6 +3,54 @@ using SoulLink.Client;
 
 namespace SoulLink.Player;
 
+internal sealed class RareCandyForm : ToolWindow
+{
+    private readonly NumericUpDown count = new()
+    {
+        AccessibleName = "Anzahl der Sonderbonbons",
+        BackColor = DashboardTheme.Background,
+        ForeColor = DashboardTheme.Text,
+        TextAlign = HorizontalAlignment.Center,
+        Width = 92,
+        Minimum = 1,
+    };
+
+    public RareCandyForm(int stock) : base("Sonderbonbons verwenden", new Size(480, 244))
+    {
+        this.count.Maximum = Math.Min(99, stock);
+        this.count.Value = 1;
+        var card = new ToolCard { Dock = DockStyle.Fill };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        var amount = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
+        amount.Controls.AddRange([new Label { Text = $"Anzahl · {stock} im Beutel", AutoSize = true, Margin = new Padding(0, 7, 9, 0) }, this.count]);
+        var help = new Label
+        {
+            Dock = DockStyle.Fill,
+            ForeColor = DashboardTheme.Muted,
+            Text = "Wähle danach im Spiel das Pokémon. Entscheide dort wie gewohnt über Attacken und Entwicklungen. Beim Levelaufstieg bricht B die Serie ab.",
+        };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
+        var accept = Action("Menge übernehmen", DashboardTheme.Accent);
+        accept.DialogResult = DialogResult.OK;
+        var cancel = Action("Abbrechen");
+        cancel.DialogResult = DialogResult.Cancel;
+        actions.Controls.AddRange([accept, cancel]);
+        layout.Controls.Add(amount, 0, 0);
+        layout.Controls.Add(help, 0, 1);
+        layout.Controls.Add(actions, 0, 2);
+        card.Controls.Add(layout);
+        this.Body.Controls.Add(card);
+        this.AcceptButton = accept;
+        this.CancelButton = cancel;
+        this.Shown += (_, _) => { this.count.Focus(); this.count.Select(0, this.count.Text.Length); };
+    }
+
+    public int Count => (int)this.count.Value;
+}
+
 internal sealed class ItemMenuForm : ToolWindow
 {
     private static readonly (PcItem Item, string Name, string Sprite, Color Color)[] Items =

@@ -25,6 +25,7 @@ local function stop()
     peer, pending, position = nil, nil, 1
     itemInput, itemReply = "", nil
     if activeGame and activeGame.overworld then pcall(activeGame.overworld.reset) end
+    if activeGame and activeGame.candy then pcall(activeGame.candy.stop) end
 end
 
 local function report(message)
@@ -61,8 +62,9 @@ local function handleLocalAction(line)
     local item = tonumber(kind)
     local save = action == "SAVE" and item == 1
     local load = action == "LOAD" and item == 1
+    local candy = action == "CANDY" and item and item >= 0 and item <= 99
     if token ~= itemSession or not request or #request ~= 36 or request == lastItemRequest or
-        not (save or load or (action == "PC" or action == "BAG")) then return end
+        not (save or load or candy or (action == "PC" or action == "BAG")) then return end
     lastItemRequest = request
     local ok, outcome, quantity = pcall(function()
         local game = activeGame
@@ -71,12 +73,21 @@ local function handleLocalAction(line)
             return "changed"
         end
         if load then
+            if game.candy then game.candy.stop() end
             loadingSlot = true
             local loaded = readCore():loadStateSlot(1)
             resetAfterReply = resetAfterReply or loaded
             return loaded and "ok" or "load"
         end
         if game.trainerId() ~= tonumber(trainer) then return "changed" end
+        if candy then
+            if not game.candy then return "candy-unsupported" end
+            return game.candy.start(item, tick)
+        end
+        if game.candy and game.candy.running() then
+            if not save then return "candy-busy" end
+            game.candy.stop()
+        end
         if save then return saveSlot(1) and "ok" or "save" end
         if not game.grantItem then return "changed" end
         return game.grantItem(item, action == "BAG")
@@ -94,8 +105,10 @@ local function handleTradeAction(line)
         request == lastItemRequest or (action ~= "PREP" and action ~= "APPLY") then return end
     lastItemRequest = request
     local ok, status, pokemon = pcall(function()
-        local trade = activeGame and activeGame.trade
+        local game = activeGame
+        local trade = game and game.trade
         if not trade or expectedEpoch ~= epoch then return "field" end
+        if game.candy and game.trainerId() == tonumber(trainer) then game.candy.stop() end
         return trade.act(id, action, tonumber(trainer), identity, prepared, incoming)
     end)
     local data = "null"
@@ -178,6 +191,7 @@ local function onFrame()
     local frame = readCore():currentFrame()
     if (lastFrame >= 0 and frame < lastFrame) or (activeGame and not activeGame.currentCartridge()) then reset() end
     lastFrame = frame
+    if activeGame and activeGame.candy then activeGame.candy.release() end
     if activeGame then activeGame.observe(frame, tick) end
     sendPending()
     receiveLocalAction()
@@ -233,9 +247,18 @@ end
 -- Re-loading this file removes only callbacks installed by its previous instance.
 if SOULLINK_STOP then SOULLINK_STOP() end
 local frameCallback = callbacks:add("frame", onFrame)
-local tradeKeys = SOULLINK_FEATURES and callbacks:add("keysRead", function()
+local gameKeys = SOULLINK_FEATURES and callbacks:add("keysRead", function()
     local trade = activeGame and activeGame.trade
-    if trade and trade.locked() and activeGame.currentCartridge() then trade.keys(tick) end
+    local candy = activeGame and activeGame.candy
+    if trade and trade.locked() and activeGame.currentCartridge() then
+        trade.keys(tick)
+    elseif candy and candy.running() and activeGame.currentCartridge() then
+        local ok, err = pcall(candy.keys, tick)
+        if not ok then
+            candy.stop()
+            report("Rare Candy input stopped: " .. tostring(err))
+        end
+    end
 end)
 local resetCallback = callbacks:add("reset", reset)
 local stopCallback = callbacks:add("stop", stop)
@@ -245,7 +268,7 @@ local loadCallback = callbacks:add("loadState", function()
 end)
 SOULLINK_STOP = function()
     callbacks:remove(frameCallback)
-    if tradeKeys then callbacks:remove(tradeKeys) end
+    if gameKeys then callbacks:remove(gameKeys) end
     callbacks:remove(resetCallback)
     callbacks:remove(stopCallback)
     callbacks:remove(loadCallback)

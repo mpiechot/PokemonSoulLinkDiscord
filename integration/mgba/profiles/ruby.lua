@@ -396,6 +396,7 @@ return function(readCore, extensions)
 
     local features = extensions.features.ruby or {}
     local overworld = localActions and features.overworld and features.overworld(readCore, reference)
+    local candy = localActions and features.candy and features.candy(readCore, reference, revision)
     local trade = localActions and features.trade and features.trade(readCore, reference, extensions.checkpoint, function()
         if overworld then overworld.hide() end
     end)
@@ -404,6 +405,7 @@ return function(readCore, extensions)
         currentCartridge = currentCartridge,
         localActions = localActions,
         overworld = overworld,
+        candy = candy,
         trade = trade,
         observe = function(frame, tick)
             local inBattle = (read8(profile.main + 0x43D) & 2) ~= 0

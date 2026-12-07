@@ -54,6 +54,8 @@ Die nächste Arena richtet sich nach dem gemeinsamen Fortschritt. **Abschließen
 
 Kehre vor dem Hinzufügen von Items aufs Spielfeld zurück. Das Cheat-Menü zeigt danach den neuen Bestand am gewählten Ziel. Speichere wie gewohnt im Spiel.
 
+Für mehrere Sonderbonbons öffne in der deutschen Rubin-Edition den Beutel und wähle beim Sonderbonbon **O.K.**. Sobald Rubin nach dem Pokémon fragt, öffne **Game → Sonderbonbons verwenden …**, bestätige die Menge und wähle das Pokémon einmal im Spiel. Die Serie verbraucht den Beutelbestand bis zur gewählten Menge oder bis Level 100. Bei neuen Attacken und Entwicklungen wartet Rubin auf deine Eingabe. Mit der Spieltaste **B** lässt sich die Serie während der Levelaufstiegsanzeige abbrechen. Die Mengenwahl prüft die unterstützten Spielroutinen und funktioniert auch mit entsprechend kompatiblen randomisierten ROMs.
+
 **Regeln** zeigt jede Grundregel einzeln und stellt eure eigenen Regeln als Karten dar. Alle angemeldeten Teilnehmer können in einem laufenden Run Zusatzregeln hinzufügen, bearbeiten und löschen. Fahr mit der Maus über eine Karte oder wähle sie mit der Tab-Taste, um die Aktionen zu sehen. Im lokalen Spieltest speichert SoulLink Zusatzregeln mit dem lokalen Verlauf.
 
 **Effekte** erklärt die Statusregeln von Pokémon Rubin, einschließlich Initiative und Angriffsausfall bei Paralyse, Rundenschaden und Adrenalin bei Verbrennung sowie normalem und schwerem Gift. Die Übersicht enthält außerdem vorübergehende Kampfeffekte und Wertestufen. [Rubin-Kampfmechanik](https://github.com/pret/pokeruby/blob/master/src/battle_util.c) · [Schadensformel](https://github.com/pret/pokeruby/blob/master/src/calculate_base_damage.c) · [Fangformel](https://github.com/pret/pokeruby/blob/master/src/battle_script_commands.c)

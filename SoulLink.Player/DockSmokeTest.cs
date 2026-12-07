@@ -1425,10 +1425,16 @@ internal static class DockSmokeTest
     private static void VerifyGameMenu(CompanionForm player, string home)
     {
         var actions = player.GameMenuItems.OfType<ToolStripMenuItem>().ToArray();
-        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Karte", "PokéWiki", "Tastenbelegung …"];
-        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions[0].Enabled || actions[1].Enabled ||
+        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Karte", "PokéWiki", "Tastenbelegung …", "Sonderbonbons verwenden …"];
+        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions[0].Enabled || actions[1].Enabled || actions[^1].Enabled ||
             Descendants(player).OfType<Button>().Any(button => button.Text is "Karte" or "PokéWiki"))
-            throw new InvalidOperationException("Game must offer all five actions directly and gate save and load until the game is ready.");
+            throw new InvalidOperationException("Game must offer the actions directly and gate emulator actions until the game is ready.");
+        using var quantity = new RareCandyForm(3);
+        var count = Descendants(quantity).OfType<NumericUpDown>().Single();
+        if (count.Minimum != 1 || count.Maximum != 3 || quantity.Count != 1)
+            throw new InvalidOperationException("The Rare Candy quantity must be capped by the current Bag stock.");
+        count.Value = 3;
+        if (quantity.Count != 3) throw new InvalidOperationException("The selected Rare Candy quantity was lost.");
         VerifyMenuSelectionColor(player, actions[2]);
         actions[2].PerformClick();
         var map = player.OwnedForms.OfType<RubyMapForm>().Single();
