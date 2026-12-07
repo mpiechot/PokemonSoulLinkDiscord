@@ -46,7 +46,8 @@ internal sealed class RubySprites(string directory, string? cache = null, HttpCl
     {
         if (!TypeArtwork.TryGetValue(type, out var entry)) return (null, type);
         string key = entry.LegacyFile is { } legacy ? Path.Combine("tcg-icons", legacy + ".png") : Path.Combine("type-icons", type + ".png");
-        return (this.Load(key, $"{SpriteSource}types/generation-viii/legends-arceus/small/{entry.Id}.png"), RubyWikiCatalog.TypeName(type));
+        return (this.Load(key, $"{SpriteSource}types/generation-viii/legends-arceus/small/{entry.Id}.png"),
+            type == "fairy" ? "Fee" : RubyWikiCatalog.TypeName(type));
     }
 
     public Image? FindItem(string name) => this.Load(Path.Combine("items", name + ".png"), $"{SpriteSource}items/{name}.png");

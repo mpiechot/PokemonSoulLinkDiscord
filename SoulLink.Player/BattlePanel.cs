@@ -132,7 +132,10 @@ internal sealed class BattlePanel : DashboardScrollView
     {
         base.OnMouseClick(e);
         if (e.Button == MouseButtons.Left && this.CombatantAt(e.Location) is { } hit)
-            this.PokemonOpened?.Invoke(hit.Player, new PokemonState { Species = hit.Mon.Species, Hp = hit.Mon.Hp, MaxHp = hit.Mon.MaxHp });
+            this.PokemonOpened?.Invoke(hit.Player, new PokemonState
+            {
+                Species = hit.Mon.Species, Level = hit.Mon.Level, Hp = hit.Mon.Hp, MaxHp = hit.Mon.MaxHp,
+            });
     }
 
     private (Guid Player, BattleCombatant Mon)? CombatantAt(Point point)
@@ -180,8 +183,18 @@ internal sealed class BattlePanel : DashboardScrollView
         int left = bounds.X + 33;
         if (mon.Species != 0)
         {
-            TextRenderer.DrawText(canvas, RubyNames.Pokemon(mon.Species), this.small, new Rectangle(left, bounds.Y, width, 14),
-                (mon.Position & 1) == 0 ? DashboardTheme.Accent : DashboardTheme.Text, LabelFlags);
+            Color color = (mon.Position & 1) == 0 ? DashboardTheme.Accent : DashboardTheme.Text;
+            int nameWidth = width;
+            if (mon.Level is int level)
+            {
+                string text = $"Lv. {level}";
+                int levelWidth = Math.Min(width, TextRenderer.MeasureText(canvas, text, this.small).Width);
+                TextRenderer.DrawText(canvas, text, this.small, new Rectangle(left + width - levelWidth, bounds.Y, levelWidth, 14),
+                    color, LabelFlags | TextFormatFlags.Right);
+                nameWidth = Math.Max(0, width - levelWidth - 3);
+            }
+            if (nameWidth > 0)
+                TextRenderer.DrawText(canvas, RubyNames.Pokemon(mon.Species), this.small, new Rectangle(left, bounds.Y, nameWidth, 14), color, LabelFlags);
         }
         var bar = new Rectangle(left, bounds.Y + 15, width, 4);
         DashboardTheme.Fill(canvas, bar, DashboardTheme.Background, 2);

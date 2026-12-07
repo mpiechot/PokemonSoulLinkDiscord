@@ -171,6 +171,7 @@ internal static class DockSmokeTest
                 readCore():write32(0x02024AAC, 20)
                 readCore():write32(0x02024AD8, 280)
                 readCore():write32(0x02024B00, 9)
+                readCore():write8(0x02024B02, 6)
                 readCore():write32(0x02024B04, 17)
             end
             local function escape()
@@ -240,6 +241,8 @@ internal static class DockSmokeTest
 
         var noBalls = await WaitFor("battle with only PC balls", snapshot => snapshot.Battle is { });
         if (noBalls.Battle!.CatchEncounter) throw new InvalidDataException("PC balls counted as balls in the bag.");
+        if (noBalls.Battle.Combatants.Single(mon => mon.Position == 1).Level != 6)
+            throw new InvalidDataException("The live bridge did not report the opponent's level.");
         await WaitFor("escape without balls", snapshot => !snapshot.InBattle);
         if (File.Exists(autoSlot)) throw new InvalidDataException("Autosave ran before the field transition completed.");
         var encounter = await WaitFor("battle with a Great Ball", snapshot => snapshot.Battle is { } battle && battle.Key != noBalls.Battle.Key);
