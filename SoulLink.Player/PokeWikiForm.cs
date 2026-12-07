@@ -30,6 +30,7 @@ internal sealed class PokeWikiForm : ToolWindow
         AccessibleName = "Pokémon-Typen",
     };
     private readonly PictureBox[] typeIcons = [TypeIconBox(), TypeIconBox()];
+    private readonly Label[] typeLabels = [TypeLabel(), TypeLabel()];
     private readonly ToolTip typeHints = new();
     private readonly Label source = TextLabel("Rubin · Standarddaten", DashboardTheme.Muted);
     private readonly PictureBox portrait = SpriteBox();
@@ -222,6 +223,17 @@ internal sealed class PokeWikiForm : ToolWindow
         AccessibleRole = AccessibleRole.Graphic,
     };
 
+    private static Label TypeLabel() => new()
+    {
+        BackColor = DashboardTheme.Panel,
+        ForeColor = DashboardTheme.Text,
+        Height = 24,
+        Margin = new Padding(0, 0, 6, 0),
+        TextAlign = ContentAlignment.MiddleCenter,
+        UseMnemonic = false,
+        Visible = false,
+    };
+
     private ToolCard BuildNavigation()
     {
         var card = new ToolCard { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(12) };
@@ -259,7 +271,7 @@ internal sealed class PokeWikiForm : ToolWindow
         this.source.AutoEllipsis = true;
         this.source.TextAlign = ContentAlignment.TopLeft;
         overview.Controls.Add(this.portrait, 0, 0);
-        this.types.Controls.AddRange(this.typeIcons);
+        this.types.Controls.AddRange([this.typeIcons[0], this.typeLabels[0], this.typeIcons[1], this.typeLabels[1]]);
         identity.Controls.Add(this.name, 0, 1);
         identity.Controls.Add(this.types, 0, 2);
         identity.Controls.Add(this.source, 0, 3);
@@ -490,10 +502,8 @@ internal sealed class PokeWikiForm : ToolWindow
     {
         if (this.selected is { } entry)
         {
-            this.ShowTypeIcon(this.typeIcons[0], entry.Type1);
-            bool dual = entry.Type1 != entry.Type2;
-            this.typeIcons[1].Visible = dual;
-            if (dual) this.ShowTypeIcon(this.typeIcons[1], entry.Type2);
+            this.ShowTypeIcon(0, entry.Type1);
+            this.ShowTypeIcon(1, entry.Type1 == entry.Type2 ? null : entry.Type2);
         }
 
         foreach (var (species, box) in this.pictures)
@@ -508,15 +518,30 @@ internal sealed class PokeWikiForm : ToolWindow
         }
     }
 
-    private void ShowTypeIcon(PictureBox box, string type)
+    private void ShowTypeIcon(int slot, string? type)
     {
-        string name = RubyWikiCatalog.TypeName(type);
+        var box = this.typeIcons[slot];
+        var label = this.typeLabels[slot];
+        if (type is null)
+        {
+            box.Visible = label.Visible = false;
+            return;
+        }
+
+        var (image, name) = this.sprites.TypeIcon(type);
         if (box.AccessibleName != name)
         {
             box.AccessibleName = name;
             this.typeHints.SetToolTip(box, name);
         }
-        box.Image = this.sprites.TypeIcon(type).Image ?? this.placeholder;
+        box.Image = image;
+        box.Visible = image is not null;
+        label.Visible = image is null;
+        if (image is null && label.Text != name)
+        {
+            label.Text = name;
+            label.Width = TextRenderer.MeasureText(name, label.Font).Width + 12;
+        }
     }
 
     private void ShowMoves()

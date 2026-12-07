@@ -207,18 +207,19 @@ internal sealed class RosterGrid : DashboardScrollView
             new Rectangle(right, box.Y + 44, rightWidth, 19), DashboardTheme.Muted, details);
         if (appearance is null) return;
         var types = new[] { DashboardTheme.RubyType(state.RubyType1) ?? appearance.Type1, DashboardTheme.RubyType(state.RubyType2) ?? appearance.Type2 }.Distinct().ToArray();
-        int iconLeft = right + 2;
-        const int size = 26;
-        foreach (string type in types)
+        var artwork = types.Select(this.sprites.TypeIcon).ToArray();
+        bool showNames = artwork.Any(type => type.Image is null);
+        for (int index = 0; index < artwork.Length; index++)
         {
-            var (icon, label) = this.sprites.TypeIcon(type);
-            if (icon is not null)
-            {
-                var slot = new Rectangle(iconLeft, box.Y + 68, size, size);
+            var (icon, label) = artwork[index];
+            var slot = showNames
+                ? new Rectangle(right, box.Y + 67 + 20 * index, rightWidth, 18)
+                : new Rectangle(right + 2 + 31 * index, box.Y + 68, 26, 26);
+            if (showNames)
+                this.DrawTag(canvas, slot, label, DashboardTheme.Text);
+            else if (icon is not null)
                 DashboardTheme.DrawImage(canvas, icon, slot);
-                this.hints.Add((slot, label));
-            }
-            iconLeft += size + 5;
+            this.hints.Add((slot, label));
         }
     }
 
