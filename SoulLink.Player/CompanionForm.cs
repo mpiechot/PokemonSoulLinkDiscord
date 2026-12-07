@@ -21,15 +21,13 @@ internal sealed class CompanionForm : PlayerWindow
     private readonly Button loadRun;
     private readonly Button joinFromLauncher;
     private readonly Control news;
-    private readonly Control sidebar;
+    private readonly GameSidebar sidebar;
     private readonly EmulatorSurface surface = new();
     private readonly EmulatorDock dock;
     private readonly ArenaPanel arena;
     private RubyMapForm? map;
     private readonly RunFeed feed;
     private readonly BattlePanel battles;
-    private readonly RowStyle battleRow = new(SizeType.Absolute, 0);
-    private readonly RowStyle catchRow = new(SizeType.Absolute, 0);
     private readonly CatchVerdictPanel encounterCheck = new() { AccessibleName = "Automatischer Catch-Check" };
     private readonly RosterGrid team;
     private readonly RubySprites spriteCache;
@@ -362,16 +360,7 @@ internal sealed class CompanionForm : PlayerWindow
             this.RosterButton(DashboardIcon.Box, "Box", RosterView.Box, DashboardTheme.Accent),
             this.RosterButton(DashboardIcon.Skull, "Tot", RosterView.Dead, DashboardTheme.Text),
             this.RosterButton(DashboardIcon.Sparkle, "Shinies", RosterView.Shiny, DashboardTheme.Gold));
-        var sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0) };
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Absolute, 82));
-        sidebar.RowStyles.Add(this.catchRow);
-        sidebar.RowStyles.Add(this.battleRow);
-        sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        sidebar.Controls.Add(this.arena, 0, 0);
-        sidebar.Controls.Add(this.encounterCheck, 0, 1);
-        sidebar.Controls.Add(Section("Live-Kämpfe", this.battles), 0, 2);
-        sidebar.Controls.Add(teamPanel, 0, 3);
-        this.sidebar = sidebar;
+        this.sidebar = new GameSidebar(this.arena, this.encounterCheck, Section("Live-Kämpfe", this.battles), teamPanel);
 
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0), Padding = new Padding(7, 4, 0, 0) };
         footer.Controls.AddRange([this.runConnection, this.gameConnection]);
@@ -379,7 +368,7 @@ internal sealed class CompanionForm : PlayerWindow
         layout.SetColumnSpan(bar, 3);
         layout.Controls.Add(this.news, 0, 1);
         layout.Controls.Add(this.surface, 1, 1);
-        layout.Controls.Add(sidebar, 2, 1);
+        layout.Controls.Add(this.sidebar, 2, 1);
         layout.Controls.Add(footer, 0, 2);
         layout.SetColumnSpan(footer, 3);
         this.Controls.Add(layout);
@@ -1229,10 +1218,7 @@ internal sealed class CompanionForm : PlayerWindow
         if (this.map is { Visible: true, IsDisposed: false, Disposing: false } map) map.Map.Render(view);
         if (!running) return;
         this.arena.Render(view.Snapshot, sharedPlayer, view.Run?.Phase == RunPhase.Active);
-        this.RenderEncounterCheck(view);
-        int battleHeight = this.battles.Render(view);
-        float rowHeight = battleHeight == 0 ? 0 : Math.Min(160, battleHeight + 33);
-        if (this.battleRow.Height != rowHeight) this.battleRow.Height = rowHeight;
+        this.sidebar.SetContent(this.RenderEncounterCheck(view), this.battles.Render(view));
         this.team.Render(view, RosterView.Team);
         this.openRoster?.Render(view, this.openRosterFilter);
         this.feed.Render(view.Run?.History ?? [], view.Run is { Phase: RunPhase.Lobby }
@@ -1275,7 +1261,7 @@ internal sealed class CompanionForm : PlayerWindow
         }
     }
 
-    private void RenderEncounterCheck(ClientView view)
+    private int RenderEncounterCheck(ClientView view)
     {
         var player = view.Run?.Players.FirstOrDefault(player => player.Id == view.LocalPlayerId);
         EncounterCatchVerdict[] checks = view.Snapshot?.Battle is { CatchEncounter: true } live && live.Key == player?.Battle?.Key
@@ -1284,8 +1270,7 @@ internal sealed class CompanionForm : PlayerWindow
             ? $"{RubyNames.Pokemon(check.Species)}: Fang erlaubt"
             : $"{RubyNames.Pokemon(check.Species)}: {check.Reason}"));
         this.encounterCheck.SetResult(checks.Length == 0 ? null : checks.All(check => check.Allowed), text);
-        float height = checks.Length == 0 ? 0 : 82 + (checks.Length - 1) * 32;
-        if (this.catchRow.Height != height) this.catchRow.Height = height;
+        return checks.Length == 0 ? 0 : 82 + (checks.Length - 1) * 32;
     }
 
     internal static PendingRunEnd? PendingEndForParticipant(ClientView view) =>

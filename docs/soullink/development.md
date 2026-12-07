@@ -39,15 +39,18 @@ Apply each release with its bundled `deploy/Update-SoulLinkServer.sh` and the se
 
 ### Windows player releases
 
-Deploy the server build with the player-update routes once. Then run the following on the Windows release account, with the local SoulLink player closed.
+Deploy the server build with the player-update routes once. For subsequent player updates, use the existing HTTPS feed and signing key. Choose a version newer than the live manifest. Stage the build separately so players can keep their current executable open while it is built and tested.
 
 ```powershell
 $releaseKey = Join-Path $env:LOCALAPPDATA 'SoulLink\ReleaseSigning\own-server.dpapi'
-./scripts/Publish-SoulLinkPlayerUpdate.ps1 -Version 1.0.0 `
-    -Server https://soullink.example.org -KeyFile $releaseKey -SshHost my-soullink-server
+$staging = Join-Path (Get-Location) 'artifacts/player-release-stage'
+$archive = Join-Path (Get-Location) 'artifacts/server/soullink-player-release.zip'
+./scripts/Publish-SoulLinkPlayerUpdate.ps1 -Version 1.0.1 `
+    -Server https://soullink.example.org -KeyFile $releaseKey -PlayerDirectory $staging -Archive $archive
+./scripts/Test-SoulLinkPlayer.ps1 -Executable (Join-Path $staging 'SoulLink.exe')
 ```
 
-Use your own HTTPS origin and SSH alias. The first release creates a Windows account-protected signing key at the configured path. Keep using that account and key for subsequent releases of that installation. Distribute the first player from `artifacts/player/SoulLink.exe` once to bootstrap updates. For each subsequent release, increase the version and run the same command. Without `-SshHost` the command writes the signed archive at `artifacts/server/soullink-player-release.zip` for a manual upload.
+The first release creates a Windows account-protected signing key at the configured path. Keep using that account and key for subsequent releases of that installation. Distribute the first signed EXE once to bootstrap updates. After testing, upload the exact signed archive and publish it with the installer in [Self-hosting](self-hosting.md#optionale-automatische-windows-updates). Confirm that the previous player version can find, download, and verify the release. Players install it from the in-app update menu after saving their game. Clean up the staging directory and test output after verification.
 
 The publisher uploads the signed bundle to the server and publishes the manifest after the corresponding package is available. The player feed is stored next to the automation database and has no database migration or service restart for player-only releases. The Windows player verifies package size, SHA-256, signature and version using its embedded public key, then replaces the existing executable after a normal shutdown. This update signature is independent of Windows Authenticode and SmartScreen.
 

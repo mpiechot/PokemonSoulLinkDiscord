@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Windows.Automation;
 using SoulLink;
 using SoulLink.Client;
 
@@ -354,6 +355,14 @@ internal static class DockSmokeTest
                         await Task.Yield();
                         VerifyDockBounds(dock, surface);
                     }
+                    foreach (var state in new[] { FormWindowState.Maximized, FormWindowState.Normal })
+                    {
+                        window.WindowState = state;
+                        dock.Resize();
+                        await Task.Yield();
+                        VerifyDockBounds(dock, surface);
+                        await VerifyQtMenuBoundsAsync(surface, timeout.Token);
+                    }
                     if (!EmulatorDock.CloseStartupScriptingWindow(process))
                         throw new InvalidOperationException("Could not close the startup scripting view.");
                     while (EmulatorDock.HasScriptingWindow(process)) await Task.Delay(50, timeout.Token);
@@ -524,6 +533,26 @@ internal static class DockSmokeTest
         var expected = surface.RectangleToScreen(surface.ClientRectangle);
         if (dock.ClientBounds != expected)
             throw new InvalidOperationException($"The embedded mGBA client was {dock.ClientBounds} instead of {expected}.");
+    }
+
+    private static async Task VerifyQtMenuBoundsAsync(EmulatorSurface surface, CancellationToken cancellationToken)
+    {
+        const uint firstChild = 5;
+        var emulator = AutomationElement.FromHandle(GetWindow(surface.Handle, firstChild));
+        var menuBar = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuBar);
+        var expected = surface.RectangleToScreen(surface.ClientRectangle);
+        long deadline = Environment.TickCount64 + 1500;
+        do
+        {
+            var menu = emulator.FindFirst(TreeScope.Descendants, menuBar);
+            if (menu is not null)
+            {
+                var bounds = menu.Current.BoundingRectangle;
+                if (bounds.Left == expected.Left && bounds.Top == expected.Top && bounds.Right == expected.Right) return;
+            }
+            await Task.Delay(50, cancellationToken);
+        } while (Environment.TickCount64 < deadline);
+        throw new InvalidOperationException("Qt retained a window-frame inset after the docked emulator changed size.");
     }
 
     internal static async Task VerifyArtworkAsync(string home, CancellationToken cancellationToken)
@@ -785,14 +814,16 @@ internal static class DockSmokeTest
         void Verify(bool confirmed)
         {
             bool cancelIsDefault = false;
+            long? focusDeadline = null;
             using var poll = new System.Windows.Forms.Timer { Interval = 25 };
             poll.Tick += (_, _) =>
             {
                 if (Application.OpenForms.OfType<ToolWindow>().SingleOrDefault(form => form.Modal && form.Text == title) is not { } dialog)
                     return;
-                poll.Stop();
-
                 var cancel = dialog.CancelButton as Button;
+                focusDeadline ??= Environment.TickCount64 + 1000;
+                if (dialog.ActiveControl != cancel && Environment.TickCount64 < focusDeadline.Value) return;
+                poll.Stop();
                 cancelIsDefault = cancel is { Visible: true, Enabled: true } && dialog.ActiveControl == cancel && dialog.AcceptButton == cancel;
                 var action = confirmed ? Descendants(dialog).OfType<Button>().FirstOrDefault(button => button.Text == title) : cancel;
                 if (action is null) dialog.DialogResult = DialogResult.Abort;
@@ -1173,6 +1204,10 @@ internal static class DockSmokeTest
     internal static void VerifyIdleStartup(ClientRuntime runtime, PortableMgba emulator, string home)
     {
         VerifyIdleMapLegend(runtime.Status());
+        VerifySidebarResize();
+        VerifyLiveBattlePanel(runtime.Status(), home);
+        WriteTypeIconFixture(home, "tcg-icons", "Plante.png");
+        WriteTypeIconFixture(home, "type-icons", "poison.png");
         string launcherHome = Path.Combine(home, "Launcher");
         var profiles = new PlayerProfileLibrary(launcherHome);
         VerifyChoices(null, RomSelection.ForProfile(launcherHome, null), ["Run beitreten"]);
@@ -1265,6 +1300,69 @@ internal static class DockSmokeTest
             form.Close();
             Application.DoEvents();
         }
+    }
+
+    private static void WriteTypeIconFixture(string home, string directory, string filename)
+    {
+        string folder = Path.Combine(home, directory);
+        Directory.CreateDirectory(folder);
+        using var bitmap = new Bitmap(4, 4);
+        bitmap.SetPixel(0, 0, Color.LimeGreen);
+        bitmap.Save(Path.Combine(folder, filename), System.Drawing.Imaging.ImageFormat.Png);
+    }
+
+    private static void VerifyLiveBattlePanel(ClientView idle, string home)
+    {
+        using var sprites = new RubySprites(home);
+        using var panel = new BattlePanel(sprites, null);
+        Guid local = Guid.NewGuid();
+        var battle = new BattleStatus("local", null, [new BattleCombatant(0, 25, 16, 20, 1)]);
+        var snapshot = new GameSnapshot { InBattle = true, Battle = battle };
+        var own = new ClientPlayerView("Local", local, "", "Ready", Battle: battle with { Key = "stale-local" });
+        var partner = new ClientPlayerView("Partner", Guid.NewGuid(), "", "Ready", Battle: battle with { Key = "partner" });
+        var run = new ClientRunView("Fixture", RunPhase.Active, Guid.NewGuid(), [own, partner], [], []);
+        var view = idle with { LocalPlayerId = local, Snapshot = snapshot, Run = run };
+        int localOnly = panel.Render(view with { Run = null });
+        int both = panel.Render(view);
+        int partnerOnly = panel.Render(view with { Snapshot = snapshot with { InBattle = false } });
+        if (localOnly <= 0 || both != localOnly * 2 || partnerOnly != localOnly || panel.Render(view with { Snapshot = null, Run = null }) != 0)
+            throw new InvalidOperationException("Live battles must show local emulator data once, alongside the battles of other players.");
+    }
+
+    private static void VerifySidebarResize()
+    {
+        using var window = new Form { ClientSize = new Size(420, 650), ShowInTaskbar = false };
+        var arena = new Panel { Dock = DockStyle.Fill };
+        var catchCheck = new Panel { Dock = DockStyle.Fill };
+        var battles = new Panel { Dock = DockStyle.Fill };
+        var team = new Panel { Dock = DockStyle.Fill };
+        var sidebar = new GameSidebar(arena, catchCheck, battles, team);
+        window.Controls.Add(sidebar);
+        window.Show();
+        var top = sidebar.Controls.Cast<Control>().Single(control => control.AccessibleName == "Höhe der Arena");
+        var bottom = sidebar.Controls.Cast<Control>().Single(control => control.AccessibleName == "Höhe der Live-Kämpfe");
+
+        var original = (arena.Height, team.Height);
+        MoveDown(top);
+        if (arena.Height <= original.Item1 || team.Height >= original.Item2 || bottom.Visible)
+            throw new InvalidOperationException("The first sidebar divider must resize the arena against the team while battles are idle.");
+
+        sidebar.SetContent(82, 120);
+        var active = (Arena: arena.Height, Battles: battles.Height, Team: team.Height);
+        MoveDown(top);
+        if (arena.Height <= active.Arena || battles.Height >= active.Battles || team.Height != active.Team)
+            throw new InvalidOperationException("The first divider must transfer space between the arena and live battles when active.");
+
+        MoveDown(bottom);
+        int battleHeight = battles.Height;
+        if (!bottom.Visible || team.Height >= active.Team)
+            throw new InvalidOperationException("The second divider must transfer space between live battles and the team.");
+        sidebar.SetContent(0, 0);
+        sidebar.SetContent(82, 240);
+        if (battles.Height != battleHeight || !bottom.Visible)
+            throw new InvalidOperationException("The battle height must survive changes in the live content.");
+
+        static void MoveDown(Control divider) => SendMessage(divider.Handle, 0x0100, (nint)Keys.Down, 0);
     }
 
     private static void VerifyIdleMapLegend(ClientView idle)
@@ -1368,7 +1466,16 @@ internal static class DockSmokeTest
             !Descendants(wiki).OfType<Button>().Any(button => button.Text == "Bisaflor") ||
             !Descendants(wiki).OfType<Label>().Any(label => label.Text == "Ab Level 32" && label.TextAlign == ContentAlignment.MiddleCenter))
             throw new InvalidOperationException("Bulbasaur must show its base stats and its complete evolution chain including Venusaur.");
+        var typeIcons = Descendants(wiki).OfType<FlowLayoutPanel>().Single(panel => panel.AccessibleName == "Pokémon-Typen");
+        var visibleTypes = typeIcons.Controls.OfType<PictureBox>().Where(icon => icon.Visible).ToArray();
+        if (!visibleTypes.Select(icon => icon.AccessibleName).SequenceEqual(["Pflanze", "Gift"]) ||
+            visibleTypes.Any(icon => icon.Image is not { Width: 4, Height: 4 }))
+            throw new InvalidOperationException("The Wiki must draw the two actual Bulbasaur type icons.");
         SaveToolPreview(wiki, home, "pokewiki");
+
+        filter.Text = "#025";
+        if (typeIcons.Controls.OfType<PictureBox>().Count(icon => icon.Visible) != 1)
+            throw new InvalidOperationException("A single-type Pokémon must show one icon.");
 
         filter.Text = "Evoli";
         var learning = Descendants(wiki).OfType<DashboardComboBox>().Single();
@@ -1496,32 +1603,36 @@ internal static class DockSmokeTest
         chart.Show();
         Application.DoEvents();
         VerifyRoundedWindow(chart);
-        if (chart.FormBorderStyle != FormBorderStyle.None || Descendants(chart).OfType<ToolCard>().Count(card => card.Visible) != 7 ||
+        if (chart.FormBorderStyle != FormBorderStyle.None || Descendants(chart).OfType<ToolCard>().Count(card => card.Visible) != 1 ||
             !Descendants(chart).OfType<Button>().Any(button => button.AccessibleName == "Schließen"))
-            throw new InvalidOperationException("The type chart must use the themed tool frame and matchup cards.");
+            throw new InvalidOperationException("The type chart must open in the themed frame with empty type slots.");
 
         var selector = Descendants(chart).OfType<FlowLayoutPanel>().Single(panel => panel.AccessibleName == "Pokémon-Typen");
         var types = selector.Controls.OfType<Button>().ToDictionary(button => button.Text);
-        if (types.Count != 17 || !types.ContainsKey("Feuer"))
+        if (types.Count != 17 || !types.ContainsKey("Feuer") || Descendants(chart).OfType<DashboardComboBox>().Any())
             throw new InvalidOperationException("The type chart should expose all 17 types as buttons.");
 
         var matchups = Descendants(chart).OfType<FlowLayoutPanel>().Where(panel => panel != selector)
             .ToDictionary(panel => panel.AccessibleName!);
         var immunities = matchups["0×  Immun gegen"];
-        if (types["Normal"].AccessibleDescription != "Ausgewählt" ||
+        types["Normal"].PerformClick();
+        if (types["Normal"].AccessibleDescription != "Erster Typ" ||
             immunities.Controls.OfType<Button>().Single().Text != "Geist")
-            throw new InvalidOperationException("The initial Normal selection must show its immunity to Ghost.");
+            throw new InvalidOperationException("Selecting Normal first must show its immunity to Ghost.");
+        types["Normal"].PerformClick();
+        if (types["Normal"].AccessibleDescription is not null || immunities.Visible)
+            throw new InvalidOperationException("Clicking the only selected type must clear the matchups.");
 
         types["Feuer"].PerformClick();
         var strong = matchups["2×  Sehr effektiv gegen"].Controls.OfType<Button>().Select(button => button.Text).ToHashSet();
         var weak = matchups["2×  Schwach gegen"].Controls.OfType<Button>().Select(button => button.Text).ToHashSet();
-        if (types["Feuer"].AccessibleDescription != "Ausgewählt" || types["Normal"].AccessibleDescription is not null ||
+        if (types["Feuer"].AccessibleDescription != "Erster Typ" || types["Normal"].AccessibleDescription is not null ||
             !strong.SetEquals(["Eis", "Käfer", "Pflanze", "Stahl"]) || !weak.SetEquals(["Boden", "Gestein", "Wasser"]))
             throw new InvalidOperationException("Changing the selected type must refresh both directions of the Ruby matchups.");
 
-        var secondType = Descendants(chart).OfType<DashboardComboBox>().Single();
-        secondType.SelectedIndex = secondType.FindStringExact("Flug");
-        if (!matchups["4×  Sehr schwach gegen"].Controls.OfType<Button>().Select(button => button.Text).SequenceEqual(["Gestein"]) ||
+        types["Flug"].PerformClick();
+        if (types["Flug"].AccessibleDescription != "Zweiter Typ" ||
+            !matchups["4×  Sehr schwach gegen"].Controls.OfType<Button>().Select(button => button.Text).SequenceEqual(["Gestein"]) ||
             !immunities.Controls.OfType<Button>().Select(button => button.Text).SequenceEqual(["Boden"]) ||
             !matchups["¼×  Stark resistent gegen"].Controls.OfType<Button>().Select(button => button.Text).ToHashSet().SetEquals(["Käfer", "Pflanze"]))
             throw new InvalidOperationException("Fire and Flying must combine weaknesses, resistances and immunities.");
@@ -1529,14 +1640,22 @@ internal static class DockSmokeTest
 
         chart.Width = Math.Min(chart.Width, chart.LogicalToDeviceUnits(550));
         types["Stahl"].PerformClick();
+        if (types["Stahl"].AccessibleDescription != "Erster Typ" || types["Feuer"].AccessibleDescription is not null ||
+            types["Flug"].AccessibleDescription != "Zweiter Typ")
+            throw new InvalidOperationException("The third type click must replace the first slot.");
+        types["Wasser"].PerformClick();
+        if (types["Wasser"].AccessibleDescription != "Zweiter Typ" || types["Flug"].AccessibleDescription is not null ||
+            types["Stahl"].AccessibleDescription != "Erster Typ")
+            throw new InvalidOperationException("The fourth type click must replace the second slot.");
         Application.DoEvents();
         foreach (var row in matchups.Values.Append(selector).Where(row => row.Visible))
         {
             if (row.Controls.Cast<Control>().Any(control => !row.ClientRectangle.Contains(control.Bounds)))
                 throw new InvalidOperationException($"The narrow type chart clipped a type in {row.AccessibleName}.");
         }
-        secondType.SelectedIndex = 0;
-        if (matchups["4×  Sehr schwach gegen"].Visible || matchups["¼×  Stark resistent gegen"].Visible)
+        types["Stahl"].PerformClick();
+        if (types["Stahl"].AccessibleDescription is not null || types["Wasser"].AccessibleDescription != "Zweiter Typ" ||
+            matchups["4×  Sehr schwach gegen"].Visible || matchups["¼×  Stark resistent gegen"].Visible)
             throw new InvalidOperationException("Removing the second type must restore the single-type chart.");
     }
 
@@ -1600,4 +1719,7 @@ internal static class DockSmokeTest
 
     [DllImport("user32.dll")]
     private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
 }

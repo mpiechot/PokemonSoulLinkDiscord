@@ -32,16 +32,17 @@ internal sealed class TypeChartForm : ToolWindow
     private readonly Panel document = new() { BackColor = DashboardTheme.Background };
     private readonly ToolCard choices = new();
     private readonly FlowLayoutPanel selection = new() { Dock = DockStyle.Fill, AccessibleName = "Pokémon-Typen" };
-    private readonly Label selectionHeading = SectionHeading("Typ auswählen");
-    private readonly TableLayoutPanel secondaryRow = new() { Dock = DockStyle.Bottom, ColumnCount = 2, RowCount = 1, Height = 34 };
-    private readonly DashboardComboBox secondary = new() { Dock = DockStyle.Fill, AccessibleName = "Zweiter Typ", DisplayMember = nameof(SecondaryType.Name) };
+    private readonly Label selectionHeading = SectionHeading("Typen auswählen");
+    private readonly Label selectedTypes = SectionHeading(string.Empty);
     private readonly TableLayoutPanel results = new() { ColumnCount = 2, RowCount = 6 };
     private readonly Label attackTitle = SectionHeading("Angriff");
     private readonly DashboardScrollHost scroll;
     private readonly Button[] selectors;
     private readonly Dictionary<int, FlowLayoutPanel> attack;
     private readonly Dictionary<int, FlowLayoutPanel> defense;
-    private int primary;
+    private int primary = -1;
+    private int secondary = -1;
+    private bool replacePrimary = true;
 
     public TypeChartForm(RubySprites sprites) : base("Typen · Pokémon Rubin", new Size(780, 656))
     {
@@ -56,15 +57,10 @@ internal sealed class TypeChartForm : ToolWindow
             return button;
         }).ToArray();
 
-        this.secondary.Items.Add(new SecondaryType(-1, "Kein zweiter Typ"));
-        this.secondary.Items.AddRange(Matchups.Select((type, index) => new SecondaryType(index, type.Name)).ToArray());
-        this.secondary.SelectedIndex = 0;
-        this.secondaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
-        this.secondaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        this.secondaryRow.Controls.Add(SectionHeading("Zweiter Typ"), 0, 0);
-        this.secondaryRow.Controls.Add(this.secondary, 1, 0);
+        this.selectedTypes.Dock = DockStyle.Bottom;
+        this.selectedTypes.ForeColor = DashboardTheme.Muted;
         this.choices.Controls.Add(this.selection);
-        this.choices.Controls.Add(this.secondaryRow);
+        this.choices.Controls.Add(this.selectedTypes);
         this.choices.Controls.Add(this.selectionHeading);
         this.results.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         this.results.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -85,18 +81,31 @@ internal sealed class TypeChartForm : ToolWindow
             this.scroll.ResizeDocument();
         };
         this.sprites.Changed += this.RefreshIcons;
-        this.secondary.SelectedIndexChanged += (_, _) => this.RenderMatchups();
-        this.SelectType(0);
+        this.RenderMatchups();
     }
 
     private void SelectType(int index)
     {
-        this.primary = index;
+        if (index == this.primary) this.primary = -1;
+        else if (index == this.secondary) this.secondary = -1;
+        else if (this.primary < 0 || (this.secondary >= 0 && this.replacePrimary))
+        {
+            this.primary = index;
+            this.replacePrimary = false;
+        }
+        else
+        {
+            this.secondary = index;
+            this.replacePrimary = true;
+        }
+
         for (int i = 0; i < this.selectors.Length; i++)
         {
-            this.selectors[i].BackColor = i == index ? DashboardTheme.Border : DashboardTheme.Panel;
-            this.selectors[i].ForeColor = i == index ? DashboardTheme.Accent : DashboardTheme.Text;
-            this.selectors[i].AccessibleDescription = i == index ? "Ausgewählt" : null;
+            bool first = i == this.primary;
+            bool second = i == this.secondary;
+            this.selectors[i].BackColor = first || second ? DashboardTheme.Border : DashboardTheme.Panel;
+            this.selectors[i].ForeColor = first ? DashboardTheme.Accent : second ? DashboardTheme.Gold : DashboardTheme.Text;
+            this.selectors[i].AccessibleDescription = first ? "Erster Typ" : second ? "Zweiter Typ" : null;
         }
 
         this.RenderMatchups();
@@ -104,26 +113,32 @@ internal sealed class TypeChartForm : ToolWindow
 
     private void RenderMatchups()
     {
-        int second = (this.secondary.SelectedItem as SecondaryType)?.Index ?? -1;
-        if (second == this.primary)
+        int first = this.primary >= 0 ? this.primary : this.secondary;
+        bool dual = this.primary >= 0 && this.secondary >= 0;
+        string primaryName = this.primary >= 0 ? Matchups[this.primary].Name : "–";
+        string secondaryName = this.secondary >= 0 ? Matchups[this.secondary].Name : "–";
+        this.selectedTypes.Text = $"Typ 1  {primaryName}      Typ 2  {secondaryName}";
+        this.results.Visible = first >= 0;
+        if (first < 0)
         {
-            this.secondary.SelectedIndex = 0;
+            this.RefreshIcons();
+            this.scroll.ResizeDocument();
             return;
         }
 
-        var selected = Matchups[this.primary];
-        this.attackTitle.Text = second < 0 ? "Angriff" : $"Angriff · {selected.Name}";
+        var selected = Matchups[first];
+        this.attackTitle.Text = dual ? $"Angriff · {selected.Name}" : "Angriff";
         SetTypes(this.attack[2], selected.Strong.Select(Index));
         SetTypes(this.attack[3], selected.Weak.Select(Index));
         SetTypes(this.attack[5], selected.Immune.Select(Index));
         var incoming = Enumerable.Range(0, Matchups.Length).ToLookup(i =>
-            Effectiveness(Matchups[i], this.primary) * (second < 0 ? 2 : Effectiveness(Matchups[i], second)));
+            Effectiveness(Matchups[i], first) * (dual ? Effectiveness(Matchups[i], this.secondary) : 2));
         SetTypes(this.defense[1], incoming[16]);
         SetTypes(this.defense[2], incoming[8]);
         SetTypes(this.defense[3], incoming[2]);
         SetTypes(this.defense[4], incoming[1]);
         SetTypes(this.defense[5], incoming[0]);
-        this.defense[1].Parent!.Visible = this.defense[4].Parent!.Visible = second >= 0;
+        this.defense[1].Parent!.Visible = this.defense[4].Parent!.Visible = dual;
         this.RefreshIcons();
         this.scroll.ResizeDocument();
     }
@@ -168,14 +183,15 @@ internal sealed class TypeChartForm : ToolWindow
         }
 
         int selectorRows = (this.selectors.Length + columns - 1) / columns;
-        int choicesHeight = this.choices.Padding.Vertical + this.selectionHeading.Height + this.secondaryRow.Height +
+        int choicesHeight = this.choices.Padding.Vertical + this.selectionHeading.Height + this.selectedTypes.Height +
             (selectorRows * (buttonHeight + gap));
         this.choices.SetBounds(0, 0, width, choicesHeight);
+        if (this.primary < 0 && this.secondary < 0) return choicesHeight;
 
         int titleHeight = this.LogicalToDeviceUnits(35);
         this.results.RowStyles[0].Height = titleHeight;
         int matchupsHeight = titleHeight;
-        bool dual = this.secondary.SelectedIndex > 0;
+        bool dual = this.primary >= 0 && this.secondary >= 0;
         for (int row = 1; row < this.results.RowCount; row++)
         {
             int height = dual || row is not (1 or 4) ? this.SizeChips(this.defense[row], width / 2) : 0;
@@ -264,5 +280,4 @@ internal sealed class TypeChartForm : ToolWindow
     }
 
     private sealed record TypeMatchup(string Name, int[] Strong, int[] Weak, int[] Immune);
-    private sealed record SecondaryType(int Index, string Name);
 }

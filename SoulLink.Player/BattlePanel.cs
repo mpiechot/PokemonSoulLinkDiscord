@@ -45,6 +45,11 @@ internal sealed class BattlePanel : DashboardScrollView
         }
         ClientPlayerView[] next = view is { IsLocalRun: false, Run.Phase: RunPhase.Active }
             ? view.Run.Players.Where(player => player.Id != view.LocalPlayerId && player.Connection == "Ready" && player.Battle is not null).ToArray() : [];
+        if (view.Snapshot is { InBattle: true, Battle: { } ownBattle })
+        {
+            var own = new ClientPlayerView("Du", view.LocalPlayerId ?? Guid.Empty, "", "Ready", Battle: ownBattle);
+            next = [own, .. next];
+        }
         if (this.rows.Length == next.Length && this.rows.Zip(next).All(pair =>
             pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name &&
             pair.First.Battle!.Key == pair.Second.Battle!.Key && pair.First.Battle.Trainer == pair.Second.Battle.Trainer &&
