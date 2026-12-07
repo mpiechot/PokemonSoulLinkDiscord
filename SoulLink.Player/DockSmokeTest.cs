@@ -117,8 +117,7 @@ internal static class DockSmokeTest
         if (Descendants(layout).OfType<HoennMap>().Any() || gameBounds.Right > rosterBounds.Left ||
             gameBounds.Bottom < rosterBounds.Bottom || rosterBounds.Height < gameBounds.Height / 2)
             throw new InvalidOperationException($"The team must fill the sidebar beside the game. Game: {gameBounds}, team: {rosterBounds}.");
-        var mapButton = Descendants(layout).OfType<Button>().Single(button => button.Text == "Karte");
-        mapButton.PerformClick();
+        form.GameMenuItems.OfType<ToolStripMenuItem>().Single(item => item.Text == "Karte").PerformClick();
         using var map = form.OwnedForms.OfType<RubyMapForm>().Single();
         if (!map.Visible || !map.TopMost || map.ContainsFocus || SendMessage(map.Handle, 0x0021, 0, 0) != 3)
             throw new InvalidOperationException("Opening or clicking the map must not activate the popup.");
@@ -1173,6 +1172,7 @@ internal static class DockSmokeTest
 
     internal static void VerifyIdleStartup(ClientRuntime runtime, PortableMgba emulator, string home)
     {
+        VerifyIdleMapLegend(runtime.Status());
         string launcherHome = Path.Combine(home, "Launcher");
         var profiles = new PlayerProfileLibrary(launcherHome);
         VerifyChoices(null, RomSelection.ForProfile(launcherHome, null), ["Run beitreten"]);
@@ -1224,13 +1224,13 @@ internal static class DockSmokeTest
             form.Show();
             Application.DoEvents();
             VerifyRoundedWindow(form);
-            var wiki = Descendants(form).OfType<Button>().Single(button => button.Text == "PokéWiki");
-            if (!wiki.Visible || !wiki.Enabled || !form.ClientRectangle.Contains(form.RectangleToClient(wiki.RectangleToScreen(wiki.ClientRectangle))))
-                throw new InvalidOperationException("PokéWiki must be reachable from the launcher toolbar.");
+            var game = Descendants(form).OfType<Button>().Single(button => button.Name == "GameMenu");
+            if (!game.Visible || !game.Enabled || !form.ClientRectangle.Contains(form.RectangleToClient(game.RectangleToScreen(game.ClientRectangle))))
+                throw new InvalidOperationException("The Game menu must be reachable from the launcher toolbar.");
             if (profile is null)
             {
                 VerifyProgramMenu(form);
-                VerifyPokeWiki(form, wiki, home);
+                VerifyGameMenu(form, home);
                 VerifyReusablePokemonDetails(form);
                 VerifyPlayerIcon(form);
                 var screen = Screen.FromControl(form);
@@ -1267,6 +1267,24 @@ internal static class DockSmokeTest
         }
     }
 
+    private static void VerifyIdleMapLegend(ClientView idle)
+    {
+        var players = new[]
+        {
+            new ClientPlayerView("Erster", Guid.NewGuid(), "", "Offline"),
+            new ClientPlayerView("Zweiter", Guid.NewGuid(), "", "Offline"),
+        };
+        var status = idle with { Run = new ClientRunView("Probe", RunPhase.Active, Guid.NewGuid(), players, [], []) };
+        using var map = new RubyMapForm();
+        map.Map.Render(status);
+        map.Show();
+        map.Map.Render(status);
+        var legend = Descendants(map).OfType<RichTextBox>().Single();
+        if (legend.Lines.Length != players.Length || !legend.Lines[1].Contains("Zweiter", StringComparison.Ordinal))
+            throw new InvalidOperationException("The idle map must show every offline player when first opened.");
+        map.Close();
+    }
+
     private static void VerifyProgramMenu(CompanionForm player)
     {
         var items = player.ProgramMenuItems.OfType<ToolStripMenuItem>().ToArray();
@@ -1299,13 +1317,28 @@ internal static class DockSmokeTest
         }
     }
 
-    private static void VerifyPokeWiki(CompanionForm player, Button launch, string home)
+    private static void VerifyGameMenu(CompanionForm player, string home)
+    {
+        var actions = player.GameMenuItems.OfType<ToolStripMenuItem>().ToArray();
+        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Karte", "PokéWiki", "Tastenbelegung …"];
+        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions[0].Enabled || actions[1].Enabled ||
+            Descendants(player).OfType<Button>().Any(button => button.Text is "Karte" or "PokéWiki"))
+            throw new InvalidOperationException("Game must offer all five actions directly and gate save and load until the game is ready.");
+        actions[2].PerformClick();
+        var map = player.OwnedForms.OfType<RubyMapForm>().Single();
+        map.Close();
+        Application.DoEvents();
+        if (!map.IsDisposed || player.IsDisposed) throw new InvalidOperationException("Closing the idle map must keep the player open.");
+        VerifyPokeWiki(player, actions[3], home);
+    }
+
+    private static void VerifyPokeWiki(CompanionForm player, ToolStripMenuItem launch, string home)
     {
         VerifyWikiCartridgeSprite(home);
         launch.PerformClick();
         var wiki = player.OwnedForms.OfType<PokeWikiForm>().Single();
         if (!wiki.Visible || wiki.Modal)
-            throw new InvalidOperationException("The toolbar must open a modeless Wiki inside the player.");
+            throw new InvalidOperationException("The Game menu must open a modeless Wiki inside the player.");
         launch.PerformClick();
         if (player.OwnedForms.OfType<PokeWikiForm>().Single() != wiki)
             throw new InvalidOperationException("The player must reuse the open Wiki.");
@@ -1317,18 +1350,25 @@ internal static class DockSmokeTest
         if (species.Items.Count != 1 || species.SelectedItem is not RubyWikiPokemon { Name: "Pikachu" })
             throw new InvalidOperationException("The offline Wiki must find Pikachu by Pokédex number.");
         var thunderbolt = moves.Rows.Cast<DataGridViewRow>().Single(row => Equals(row.Cells[1].Value, "Donnerblitz"));
-        if (!Equals(thunderbolt.Cells[0].Value, "Level 26") ||
-            !thunderbolt.Cells[1].ToolTipText.Contains("Stärke 95", StringComparison.Ordinal) ||
+        if (!Equals(thunderbolt.Cells[0].Value, "Level 26") || !Equals(thunderbolt.Cells[3].Value, "95") ||
+            !Equals(thunderbolt.Cells[4].Value, "100 %") || !Equals(thunderbolt.Cells[5].Value, 15) ||
             !thunderbolt.Cells[1].ToolTipText.Contains("paralysieren (10 %)", StringComparison.Ordinal))
-            throw new InvalidOperationException("The Wiki must show version-specific move power and effect on hover.");
+            throw new InvalidOperationException("The Wiki must show move power, accuracy and PP in the table and the effect on hover.");
         moves.CurrentCell = thunderbolt.Cells[1];
         if (!Descendants(wiki).OfType<Label>().Any(label => label.Text.Contains("paralysieren (10 %)", StringComparison.Ordinal)))
             throw new InvalidOperationException("Selecting a move from the keyboard must also reveal its effect.");
-        SaveToolPreview(wiki, home, "pokewiki");
 
         Descendants(wiki).OfType<Button>().Single(button => button.Text == "Raichu").PerformClick();
         if (species.SelectedItem is not RubyWikiPokemon { Name: "Raichu" })
             throw new InvalidOperationException("Evolution stages must link to their own Wiki entries.");
+
+        filter.Text = "#001";
+        var chart = Descendants(wiki).OfType<WikiStatsChart>().Single();
+        if (chart.AccessibleDescription?.Contains("KP 45", StringComparison.Ordinal) != true ||
+            !Descendants(wiki).OfType<Button>().Any(button => button.Text == "Bisaflor") ||
+            !Descendants(wiki).OfType<Label>().Any(label => label.Text == "Ab Level 32" && label.TextAlign == ContentAlignment.MiddleCenter))
+            throw new InvalidOperationException("Bulbasaur must show its base stats and its complete evolution chain including Venusaur.");
+        SaveToolPreview(wiki, home, "pokewiki");
 
         filter.Text = "Evoli";
         var learning = Descendants(wiki).OfType<DashboardComboBox>().Single();

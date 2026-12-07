@@ -38,6 +38,13 @@ internal class DashboardScrollView : Control
 
     internal void ScrollToTop() => this.UpdateScroll(new Point(this.scrollPosition.X, 0));
 
+    internal void RevealVertical(int top, int height)
+    {
+        int bottom = top + height - this.Viewport.Height;
+        if (top < this.scrollPosition.Y) this.UpdateScroll(new Point(this.scrollPosition.X, top));
+        else if (bottom > this.scrollPosition.Y) this.UpdateScroll(new Point(this.scrollPosition.X, bottom));
+    }
+
     internal Rectangle Viewport
     {
         get
@@ -260,7 +267,7 @@ internal sealed class DashboardScrollHost : DashboardScrollView
     private readonly Control document;
     private readonly Func<int, int> measure;
 
-    public DashboardScrollHost(Control document, Func<int, int> measure)
+    public DashboardScrollHost(Control document, Func<int, int> measure, bool scrollWithDocumentKeys = true)
     {
         this.document = document;
         this.measure = measure;
@@ -273,7 +280,7 @@ internal sealed class DashboardScrollHost : DashboardScrollView
         this.clip.MouseWheel += (_, e) => this.ScrollWheel(e);
         this.document.TextChanged += (_, _) => this.ResizeDocument();
         this.document.FontChanged += (_, _) => this.ResizeDocument();
-        this.document.KeyDown += (_, e) =>
+        if (scrollWithDocumentKeys) this.document.KeyDown += (_, e) =>
         {
             if (!e.Shift && e.KeyCode is Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End)
                 this.ScrollKey(e);

@@ -105,6 +105,39 @@ public sealed partial class RubyWikiCatalog
         this.evolutions.Where(edge => edge.To == species)
             .Concat(this.evolutions.Where(edge => edge.From == species && edge.To != species));
 
+    public IReadOnlyList<RubyWikiEvolution> EvolutionFamily(int species)
+    {
+        var related = new HashSet<int> { species };
+        var pending = new Queue<int>();
+        pending.Enqueue(species);
+        while (pending.TryDequeue(out int stage))
+        {
+            foreach (var edge in this.Evolutions(stage))
+            {
+                int neighbor = edge.From == stage ? edge.To : edge.From;
+                if (related.Add(neighbor)) pending.Enqueue(neighbor);
+            }
+        }
+
+        var family = this.evolutions.Where(edge => related.Contains(edge.From) && edge.From != edge.To).ToArray();
+        var byParent = family.ToLookup(edge => edge.From);
+        var hasParent = family.Select(edge => edge.To).ToHashSet();
+        var visited = new HashSet<int>();
+        var ordered = new List<RubyWikiEvolution>(family.Length);
+        foreach (int root in related.Where(stage => !hasParent.Contains(stage)).Append(species).Concat(related)) Visit(root);
+        return ordered;
+
+        void Visit(int stage)
+        {
+            if (!visited.Add(stage)) return;
+            foreach (var edge in byParent[stage])
+            {
+                ordered.Add(edge);
+                Visit(edge.To);
+            }
+        }
+    }
+
     public IEnumerable<RubyWikiPokemon> Search(string query)
     {
         query = query.Trim();

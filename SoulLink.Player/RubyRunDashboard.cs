@@ -41,6 +41,7 @@ internal sealed class RubyRunDashboard : TableLayoutPanel
 
     public void Render(ClientView view)
     {
+        if (this.Disposing || this.IsDisposed || this.locations.IsDisposed) return;
         var peers = view.Run?.Players ?? [];
         var positions = peers.Select(p =>
         {
@@ -63,22 +64,23 @@ internal sealed class RubyRunDashboard : TableLayoutPanel
                 snapshot.Area, true, true, snapshot.Position, Money: snapshot.Money, Color: view.Color));
 
         this.map.UpdatePlayers(positions.ToArray(), view.Snapshot?.PokeNavFlags);
-        string legend = positions.Count == 0 ? "Warte auf Spielerpositionen."
-            : string.Join(Environment.NewLine, positions.Select(p => $"{MarkerPalette.Glyph(p.Marker)}  {p.Name}: " +
+        string[] lines = positions.Count == 0 ? ["Warte auf Spielerpositionen."]
+            : positions.Select(p => $"{MarkerPalette.Glyph(p.Marker)}  {p.Name}: " +
                 (p.Area is int area && area != 255 ? RubyNames.Area(area) : "Warte auf Position") +
                 (p.Money is int wallet ? $"  |  {wallet.ToString("N0", German)} ₽" : "") +
-                (p.SyncStatus is { } status ? $" ({status})" : p.Live ? "" : " (zuletzt)")));
+                (p.SyncStatus is { } status ? $" ({status})" : p.Live ? "" : " (zuletzt)")).ToArray();
+        string legend = string.Join('\n', lines);
         Color[] colors = positions.Select((player, index) => HoennMap.PlayerColor(index, player)).ToArray();
-        if (!this.legendColors.SequenceEqual(colors) || this.locations.Text.Replace("\r", "") != legend.Replace("\r", ""))
+        if (!this.legendColors.SequenceEqual(colors) || this.locations.Text.Replace("\r", "") != legend)
         {
             this.legendColors = colors;
             this.locations.Text = legend;
             int start = 0;
             for (int index = 0; index < positions.Count; index++)
             {
-                this.locations.Select(start, this.locations.Lines[index].Length);
+                this.locations.Select(start, lines[index].Length);
                 this.locations.SelectionColor = colors[index];
-                start += this.locations.Lines[index].Length + 1;
+                start += lines[index].Length + 1;
             }
             this.locations.Select(0, 0);
         }
