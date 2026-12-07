@@ -3,7 +3,7 @@ using SoulLink;
 
 namespace SoulLink.Player;
 
-internal enum DashboardIcon { Minimize, Maximize, Close, Check, Undo, Box, Skull, Sparkle }
+internal enum DashboardIcon { Minimize, Maximize, Close, Box, Skull, Sparkle }
 
 internal static class DashboardTheme
 {
@@ -158,13 +158,6 @@ internal static class DashboardTheme
                 case DashboardIcon.Close:
                     canvas.DrawLine(pen, -6, -6, 6, 6);
                     canvas.DrawLine(pen, -6, 6, 6, -6);
-                    break;
-                case DashboardIcon.Check:
-                    canvas.DrawLines(pen, [new Point(-7, 0), new Point(-2, 5), new Point(7, -5)]);
-                    break;
-                case DashboardIcon.Undo:
-                    canvas.DrawLines(pen, [new Point(-3, -7), new Point(-7, -3), new Point(-3, 1)]);
-                    canvas.DrawBezier(pen, -7, -3, 13, -7, 10, 8, -1, 7);
                     break;
                 case DashboardIcon.Box:
                     pen.Width = 2;

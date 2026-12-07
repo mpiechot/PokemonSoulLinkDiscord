@@ -43,6 +43,7 @@ internal sealed class CompanionForm : PlayerWindow
     private readonly ToolStripMenuItem rareCandy;
     private readonly ToolStripMenuItem editPlayerProfile;
     private readonly ToolStripMenuItem loadGame;
+    private readonly ToolStripMenuItem loadAutosave;
     private readonly ToolStripMenuItem startGame;
     private readonly ToolStripMenuItem toggleDock;
     private readonly ToolStripMenuItem joinRun;
@@ -167,11 +168,12 @@ internal sealed class CompanionForm : PlayerWindow
         this.startGame = new ToolStripMenuItem(profile is null ? "Lokalen Spieltest starten" : "Spiel starten", null, async (_, _) => await this.StartGameAsync());
         this.toggleDock = new ToolStripMenuItem("mGBA lösen", null, (_, _) => this.ChangeDock());
         this.joinRun = new ToolStripMenuItem(profiles is null ? "Run beitreten" : "Run beitreten / wechseln", null, async (_, _) => await this.JoinOrSwitchAsync());
-        this.saveGame = new ToolStripMenuItem("Schnellspeichern (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(load: false));
-        this.loadGame = new ToolStripMenuItem("Schnellladen (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(load: true));
+        this.saveGame = new ToolStripMenuItem("Schnellspeichern (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync());
+        this.loadGame = new ToolStripMenuItem("Schnellladen (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(loadSlot: 1));
+        this.loadAutosave = new ToolStripMenuItem("Auto-Save laden", null, async (_, _) => await this.ChangeGameStateAsync(loadSlot: 2));
         this.rareCandy = new ToolStripMenuItem("Sonderbonbons verwenden …", null, async (_, _) => await this.UseRareCandyAsync());
         this.gameMenu.Items.AddRange([
-            this.saveGame, this.loadGame, new ToolStripSeparator(),
+            this.saveGame, this.loadGame, this.loadAutosave, new ToolStripSeparator(),
             new ToolStripMenuItem("Karte", null, (_, _) => this.ShowMap()),
             new ToolStripMenuItem("PokéWiki", null, async (_, _) => await this.OpenWikiAsync()),
             new ToolStripMenuItem("Tastenbelegung …", null, (_, _) => this.OpenKeyboardSettings()),
@@ -345,11 +347,6 @@ internal sealed class CompanionForm : PlayerWindow
         this.surface.SizeChanged += (_, _) => this.dock.Resize();
         this.surface.GameClicked += () => this.dock.FocusGame();
         this.arena = new ArenaPanel(this.discordIcons) { Dock = DockStyle.Fill };
-        this.arena.ProgressChange += async (number, complete) =>
-        {
-            if (this.runtime.Status().Run is { } run)
-                await this.RunActionAsync(() => this.runtime.ChangeArenaAsync(run.Id, number, complete));
-        };
         this.feed = new RunFeed(this.discordIcons, this.spriteCache) { Dock = DockStyle.Fill, BackColor = DashboardTheme.Surface };
         this.battles = new BattlePanel(this.spriteCache, this.discordIcons.Get("unknown-pokemon")) { Dock = DockStyle.Fill };
         this.battles.PokemonOpened += async (player, pokemon) => await this.ShowPokemonAsync(this, player, pokemon);
@@ -749,20 +746,28 @@ internal sealed class CompanionForm : PlayerWindow
         return snapshot?.Pokemon.FirstOrDefault(mon => mon.Container == Placement.Party && !mon.IsEgg)?.Species;
     }
 
-    private async Task ChangeGameStateAsync(bool load)
+    private async Task ChangeGameStateAsync(int? loadSlot = null)
     {
         if (this.closing) return;
         try
         {
             this.dock.FocusGame();
-            if (load) await this.runtime.LoadSlotOneAsync(this.updateLifetime.Token);
-            else await this.runtime.SaveSlotOneAsync(this.updateLifetime.Token);
-            PlayerDiagnostics.Report(load ? "save.slot1.loaded" : "save.slot1.written");
-            this.stateFeedback = load ? "Spielstand aus Slot 1 geladen." : "Spielstand in mGBA auf Slot 1 gespeichert.";
+            if (loadSlot is int slot)
+            {
+                await this.runtime.LoadSlotAsync(slot, this.updateLifetime.Token);
+                PlayerDiagnostics.Report($"save.slot{slot}.loaded");
+                this.stateFeedback = slot == 2 ? "Auto-Save aus Slot 2 geladen." : "Spielstand aus Slot 1 geladen.";
+            }
+            else
+            {
+                await this.runtime.SaveSlotOneAsync(this.updateLifetime.Token);
+                PlayerDiagnostics.Report("save.slot1.written");
+                this.stateFeedback = "Spielstand in mGBA auf Slot 1 gespeichert.";
+            }
         }
         catch (Exception error) when (RunDialogs.IsActionError(error))
         {
-            PlayerDiagnostics.Report(load ? "save.slot1.load-failed" : "save.slot1.write-failed", error);
+            PlayerDiagnostics.Report(loadSlot is int slot ? $"save.slot{slot}.load-failed" : "save.slot1.write-failed", error);
             this.stateFeedback = error.Message;
         }
         if (this.closing) return;
@@ -1271,6 +1276,7 @@ internal sealed class CompanionForm : PlayerWindow
         this.saveGame.Enabled = running && this.runtime.CanSaveState && !this.runtime.TradeUsesGame;
         this.editPlayerProfile.Enabled = view.Registered && !view.IsLocalRun && view.Run is not null;
         this.loadGame.Enabled = running && this.runtime.CanLoadState && !this.runtime.TradeUsesGame;
+        this.loadAutosave.Enabled = this.loadGame.Enabled;
         this.rareCandy.Enabled = running && this.runtime.CanAddPcItems && !this.runtime.TradeUsesGame;
         this.toggleDock.Text = this.dock.Attached ? "mGBA lösen" : "mGBA einbetten";
         this.joinRun.Available = this.profiles is not null || (this.profile is not null && !view.Registered);
@@ -1282,7 +1288,7 @@ internal sealed class CompanionForm : PlayerWindow
         if (this.runEnd is { IsDisposed: false } end && end.IncidentId != pendingEnd?.Id) end.Close();
         if (this.map is { Visible: true, IsDisposed: false, Disposing: false } map) map.Map.Render(view);
         if (!running) return;
-        this.arena.Render(view.Snapshot, sharedPlayer, view.Run?.Phase == RunPhase.Active);
+        this.arena.Render(view.Snapshot, sharedPlayer);
         this.sidebar.SetContent(this.RenderEncounterCheck(view), this.battles.Render(view));
         this.team.Render(view, RosterView.Team);
         this.openRoster?.Render(view, this.openRosterFilter);

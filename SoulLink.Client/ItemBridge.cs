@@ -215,12 +215,13 @@ internal sealed class ItemBridge
         if (outcome.Status != "ok") throw new IOException("mGBA konnte Slot 1 nicht speichern.");
     }
 
-    public async Task LoadSlotOneAsync(CancellationToken cancellationToken)
+    public async Task LoadSlotAsync(int slot, CancellationToken cancellationToken)
     {
-        var outcome = await this.SendAsync("LOAD", 1, cancellationToken);
+        if (slot is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(slot));
+        var outcome = await this.SendAsync("LOAD", slot, cancellationToken);
         if (outcome.Status != "ok") throw new IOException(outcome.Status == "load"
-            ? "Slot 1 ist leer oder konnte nicht geladen werden."
-            : "mGBA konnte Slot 1 nicht laden.");
+            ? $"Slot {slot} ist leer oder konnte nicht geladen werden."
+            : $"mGBA konnte Slot {slot} nicht laden.");
     }
 
     public async Task<(string Status, RawPokemon? Pokemon)> TradeAsync(TradeWork work, CancellationToken cancellationToken)

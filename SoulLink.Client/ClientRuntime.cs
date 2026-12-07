@@ -293,7 +293,10 @@ public sealed partial class ClientRuntime : BackgroundService
         this.items.SaveSlotOneAsync(cancellationToken);
 
     public Task LoadSlotOneAsync(CancellationToken cancellationToken = default) =>
-        this.items.LoadSlotOneAsync(cancellationToken);
+        this.LoadSlotAsync(1, cancellationToken);
+
+    public Task LoadSlotAsync(int slot, CancellationToken cancellationToken = default) =>
+        this.items.LoadSlotAsync(slot, cancellationToken);
 
     public Task<int> AddPcItemsAsync(PcItem item, CancellationToken cancellationToken = default) =>
         this.AddItemsAsync(item, ItemDestination.PcStorage, cancellationToken);
