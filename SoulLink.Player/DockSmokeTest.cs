@@ -409,12 +409,15 @@ internal static class DockSmokeTest
                     if (testItems)
                     {
                         while (!runtime.CanLoadState || !runtime.CanSaveState) await Task.Delay(25, timeout.Token);
-                        try
+                        foreach (int slot in new[] { 1, 2 })
                         {
-                            await runtime.LoadSlotOneAsync(timeout.Token);
-                            throw new InvalidDataException("mGBA loaded an empty slot.");
+                            try
+                            {
+                                await runtime.LoadSlotAsync(slot, timeout.Token);
+                                throw new InvalidDataException("mGBA loaded an empty slot.");
+                            }
+                            catch (IOException error) when (error.Message.StartsWith($"Slot {slot} ist leer", StringComparison.Ordinal)) { }
                         }
-                        catch (IOException error) when (error.Message.StartsWith("Slot 1 ist leer", StringComparison.Ordinal)) { }
                         await runtime.SaveSlotOneAsync(timeout.Token);
                         string manualSlot = Path.ChangeExtension(path, ".ss1");
                         string autoSlot = Path.ChangeExtension(path, ".ss2");
@@ -460,6 +463,12 @@ internal static class DockSmokeTest
                             while (!runtime.CanAddPcItems) await Task.Delay(25, timeout.Token);
                             if (await runtime.AddPcItemsAsync(PcItem.RareCandy, timeout.Token) != 1049)
                                 throw new InvalidDataException("Quick load did not restore the PC inventory saved in slot 1.");
+                            string? manualEpoch = runtime.Status().Snapshot?.Epoch;
+                            await runtime.LoadSlotAsync(2, timeout.Token);
+                            while (!runtime.CanLoadState || !runtime.CanAddPcItems || runtime.Status().Snapshot is not { } autosaved || autosaved.Epoch == manualEpoch)
+                                await Task.Delay(25, timeout.Token);
+                            if (await runtime.AddPcItemsAsync(PcItem.RareCandy, timeout.Token) != 1148)
+                                throw new InvalidDataException("Autosave load did not restore the different PC inventory from slot 2.");
                         }
                         if (File.GetLastWriteTimeUtc(autoSlot) != automatic || File.GetLastWriteTimeUtc(manualSlot) != manual.LastWriteTimeUtc)
                             throw new InvalidDataException("Quick load or autosave changed a slot unexpectedly.");
@@ -1208,6 +1217,14 @@ internal static class DockSmokeTest
     internal static void VerifyIdleStartup(ClientRuntime runtime, PortableMgba emulator, string home)
     {
         VerifyIdleMapLegend(runtime.Status());
+        using (var icons = new DiscordIcons())
+        using (var arena = new ArenaPanel(icons))
+        {
+            arena.Render(new GameSnapshot { BadgeMask = 1 }, null);
+            if (Descendants(arena).OfType<Button>().Any() ||
+                !Descendants(arena).OfType<Label>().Any(label => label.Text.StartsWith("Arena 2", StringComparison.Ordinal)))
+                throw new InvalidOperationException("The read-only arena card must advance from the detected badge mask.");
+        }
         VerifySidebarResize();
         VerifyLiveBattlePanel(runtime.Status(), home);
         WriteTypeIconFixture(home, "tcg-icons", "Plante.png");
@@ -1425,8 +1442,8 @@ internal static class DockSmokeTest
     private static void VerifyGameMenu(CompanionForm player, string home)
     {
         var actions = player.GameMenuItems.OfType<ToolStripMenuItem>().ToArray();
-        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Karte", "PokéWiki", "Tastenbelegung …", "Sonderbonbons verwenden …"];
-        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions[0].Enabled || actions[1].Enabled || actions[^1].Enabled ||
+        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Auto-Save laden", "Karte", "PokéWiki", "Tastenbelegung …", "Sonderbonbons verwenden …"];
+        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions.Take(3).Any(action => action.Enabled) || actions[^1].Enabled ||
             Descendants(player).OfType<Button>().Any(button => button.Text is "Karte" or "PokéWiki"))
             throw new InvalidOperationException("Game must offer the actions directly and gate emulator actions until the game is ready.");
         using var quantity = new RareCandyForm(3);
@@ -1435,13 +1452,13 @@ internal static class DockSmokeTest
             throw new InvalidOperationException("The Rare Candy quantity must be capped by the current Bag stock.");
         count.Value = 3;
         if (quantity.Count != 3) throw new InvalidOperationException("The selected Rare Candy quantity was lost.");
-        VerifyMenuSelectionColor(player, actions[2]);
-        actions[2].PerformClick();
+        VerifyMenuSelectionColor(player, actions[3]);
+        actions[3].PerformClick();
         var map = player.OwnedForms.OfType<RubyMapForm>().Single();
         map.Close();
         Application.DoEvents();
         if (!map.IsDisposed || player.IsDisposed) throw new InvalidOperationException("Closing the idle map must keep the player open.");
-        VerifyPokeWiki(player, actions[3], home);
+        VerifyPokeWiki(player, actions[4], home);
     }
 
     private static void VerifyMenuSelectionColor(CompanionForm player, ToolStripMenuItem item)

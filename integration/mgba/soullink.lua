@@ -61,7 +61,7 @@ local function handleLocalAction(line)
         line:match("^(%u+) (%x+) ([%w_]+) (%d+) ([%x%-]+) (%d+) (%d+)$")
     local item = tonumber(kind)
     local save = action == "SAVE" and item == 1
-    local load = action == "LOAD" and item == 1
+    local load = action == "LOAD" and (item == 1 or item == 2)
     local candy = action == "CANDY" and item and item >= 0 and item <= 99
     if token ~= itemSession or not request or #request ~= 36 or request == lastItemRequest or
         not (save or load or candy or (action == "PC" or action == "BAG")) then return end
@@ -75,7 +75,7 @@ local function handleLocalAction(line)
         if load then
             if game.candy then game.candy.stop() end
             loadingSlot = true
-            local loaded = readCore():loadStateSlot(1)
+            local loaded = readCore():loadStateSlot(item)
             resetAfterReply = resetAfterReply or loaded
             return loaded and "ok" or "load"
         end
