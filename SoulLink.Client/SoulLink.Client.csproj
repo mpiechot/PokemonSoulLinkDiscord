@@ -10,6 +10,7 @@
     <EmbeddedResource Include="..\integration\mgba\games.lua" LogicalName="SoulLink.GameRegistry.lua" />
     <EmbeddedResource Include="..\integration\mgba\profiles\*.lua" LogicalName="SoulLink.GameProfile.%(Filename).lua" />
     <EmbeddedResource Include="..\integration\mgba\profiles\ruby\overworld.lua" LogicalName="SoulLink.RubyOverworld.lua" />
+    <EmbeddedResource Include="..\integration\mgba\profiles\ruby\candy.lua" LogicalName="SoulLink.RubyCandy.lua" />
     <EmbeddedResource Include="..\integration\mgba\profiles\ruby\trade.lua" LogicalName="SoulLink.RubyTrade.lua" />
   </ItemGroup>
   <ItemGroup>

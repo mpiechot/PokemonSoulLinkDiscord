@@ -24,7 +24,8 @@ public static class BridgeInstaller
             if (itemSession.Length != 32 || !itemSession.All(Uri.IsHexDigit))
                 throw new ArgumentException("Invalid local item session.", nameof(itemSession));
             string features = "local SOULLINK_FEATURES = { ruby = {\n" +
-                $"overworld = (function()\n{ReadScript("SoulLink.RubyOverworld.lua")}\nend)(),\n";
+                $"overworld = (function()\n{ReadScript("SoulLink.RubyOverworld.lua")}\nend)(),\n" +
+                $"candy = (function()\n{ReadScript("SoulLink.RubyCandy.lua")}\nend)(),\n";
             if (tradeCheckpointPrefix is not null)
             {
                 string pathBytes = string.Concat(System.Text.Encoding.UTF8.GetBytes(tradeCheckpointPrefix)

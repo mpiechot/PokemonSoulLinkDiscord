@@ -40,6 +40,7 @@ internal sealed class CompanionForm : PlayerWindow
     private readonly Button pendingDeathButton;
     private readonly Button pendingEndButton;
     private readonly ToolStripMenuItem saveGame;
+    private readonly ToolStripMenuItem rareCandy;
     private readonly ToolStripMenuItem editPlayerProfile;
     private readonly ToolStripMenuItem loadGame;
     private readonly ToolStripMenuItem startGame;
@@ -168,11 +169,13 @@ internal sealed class CompanionForm : PlayerWindow
         this.joinRun = new ToolStripMenuItem(profiles is null ? "Run beitreten" : "Run beitreten / wechseln", null, async (_, _) => await this.JoinOrSwitchAsync());
         this.saveGame = new ToolStripMenuItem("Schnellspeichern (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(load: false));
         this.loadGame = new ToolStripMenuItem("Schnellladen (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(load: true));
+        this.rareCandy = new ToolStripMenuItem("Sonderbonbons verwenden …", null, async (_, _) => await this.UseRareCandyAsync());
         this.gameMenu.Items.AddRange([
             this.saveGame, this.loadGame, new ToolStripSeparator(),
             new ToolStripMenuItem("Karte", null, (_, _) => this.ShowMap()),
             new ToolStripMenuItem("PokéWiki", null, async (_, _) => await this.OpenWikiAsync()),
             new ToolStripMenuItem("Tastenbelegung …", null, (_, _) => this.OpenKeyboardSettings()),
+            this.rareCandy,
         ]);
         this.editPlayerProfile = new ToolStripMenuItem("Spielerprofil bearbeiten …", null, async (_, _) => await this.EditPlayerProfileAsync());
         var hideLabels = new ToolStripMenuItem("Namensschilder ausblenden") { Checked = this.runtime.HideOverworldLabels };
@@ -768,6 +771,36 @@ internal sealed class CompanionForm : PlayerWindow
         this.Render();
     }
 
+    private async Task UseRareCandyAsync()
+    {
+        if (this.closing || !this.rareCandy.Enabled) return;
+        try
+        {
+            int stock = await this.runtime.RareCandyAsync(0, this.updateLifetime.Token);
+            if (this.closing || this.IsDisposed) return;
+            if (stock == 0)
+            {
+                ToolWindow.Notice(this, "Sonderbonbons verwenden", "Im Beutel sind keine Sonderbonbons mehr.");
+                return;
+            }
+
+            using var dialog = new RareCandyForm(stock);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            int count = await this.runtime.RareCandyAsync(dialog.Count, this.updateLifetime.Token);
+            this.stateFeedback = $"Bis zu {count} Sonderbonbons. Wähle im Spiel das Pokémon.";
+            this.stateFeedbackUntil = DateTimeOffset.UtcNow.AddSeconds(12);
+            if (!this.closing && !this.IsDisposed) this.Render();
+        }
+        catch (Exception error) when (RunDialogs.IsActionError(error) || error is System.Net.Sockets.SocketException)
+        {
+            if (!this.closing && !this.IsDisposed) ToolWindow.Notice(this, "Sonderbonbons verwenden", error.Message);
+        }
+        finally
+        {
+            if (!this.closing && !this.IsDisposed) this.dock.FocusGame();
+        }
+    }
+
     private static Label ConnectionLabel(string name) => new()
     {
         Text = name,
@@ -1238,6 +1271,7 @@ internal sealed class CompanionForm : PlayerWindow
         this.saveGame.Enabled = running && this.runtime.CanSaveState && !this.runtime.TradeUsesGame;
         this.editPlayerProfile.Enabled = view.Registered && !view.IsLocalRun && view.Run is not null;
         this.loadGame.Enabled = running && this.runtime.CanLoadState && !this.runtime.TradeUsesGame;
+        this.rareCandy.Enabled = running && this.runtime.CanAddPcItems && !this.runtime.TradeUsesGame;
         this.toggleDock.Text = this.dock.Attached ? "mGBA lösen" : "mGBA einbetten";
         this.joinRun.Available = this.profiles is not null || (this.profile is not null && !view.Registered);
         this.checkCatch.Enabled = this.displayedRunId is not null;

@@ -301,6 +301,9 @@ public sealed partial class ClientRuntime : BackgroundService
     public Task<int> AddItemsAsync(PcItem item, ItemDestination destination, CancellationToken cancellationToken = default) =>
         this.items.AddAsync(item, destination, cancellationToken);
 
+    public Task<int> RareCandyAsync(int count, CancellationToken cancellationToken = default) =>
+        this.items.RareCandyAsync(count, cancellationToken);
+
     public Task ResolveFaintAsync(Guid runId, Guid pokemonId, Guid incidentId, bool confirm, string? reason) =>
         this.RunActionAsync(runId, t => t.ResolveFaint(pokemonId, incidentId, confirm, reason),
             c => c.InvokeAsync("ResolveFaint", pokemonId, incidentId, confirm, reason));
