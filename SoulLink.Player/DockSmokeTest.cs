@@ -1393,15 +1393,35 @@ internal static class DockSmokeTest
         {
             new ClientPlayerView("Erster", Guid.NewGuid(), "", "Offline"),
             new ClientPlayerView("Zweiter", Guid.NewGuid(), "", "Offline"),
+            new ClientPlayerView("Dritter", Guid.NewGuid(), "", "Offline") { FirstWildAreas = [16] },
         };
-        var status = idle with { Run = new ClientRunView("Probe", RunPhase.Active, Guid.NewGuid(), players, [], []) };
+        var member = new DashboardLinkMember(players[0].Name, new DashboardPokemon(new PokemonState { Species = 25 }, false, true), players[0].Id);
+        var link = new DashboardLink("Route 101", "PARTIAL", [member], 16);
+        var status = idle with { Run = new ClientRunView("Probe", RunPhase.Active, Guid.NewGuid(), players, [], [], [link]) };
         using var map = new RubyMapForm();
         map.Map.Render(status);
         map.Show();
         map.Map.Render(status);
-        var legend = Descendants(map).OfType<RichTextBox>().Single();
+        var legend = Descendants(map).OfType<RichTextBox>().Single(box => box.AccessibleName == "Spielerpositionen und Geld");
         if (legend.Lines.Length != players.Length || !legend.Lines[1].Contains("Zweiter", StringComparison.Ordinal))
             throw new InvalidOperationException("The idle map must show every offline player when first opened.");
+        var canvas = Descendants(map).OfType<HoennMap>().Single();
+        canvas.SetArtwork(new Bitmap(28, 15), null);
+        var bounds = canvas.ArtworkBounds();
+        int x = (int)(bounds.X + 4.5f * bounds.Width / 28);
+        int y = (int)(bounds.Y + 10.5f * bounds.Height / 15);
+        nint location = x | (y << 16);
+        SendMessage(canvas.Handle, 0x0201, 1, location);
+        SendMessage(canvas.Handle, 0x0202, 0, location);
+        var passport = Descendants(map).OfType<RichTextBox>().Single(box => box.AccessibleName == "Routenpass");
+        if (!passport.Visible || !passport.Text.Contains("Pikachu", StringComparison.Ordinal) ||
+            !passport.Text.Contains("Erstfang offen", StringComparison.Ordinal) ||
+            !passport.Text.Contains("Erstencounter vorbei", StringComparison.Ordinal))
+            throw new InvalidOperationException("Clicking Route 101 must show its recorded catch and the two remaining player states.");
+        map.Map.Render(status with { Run = status.Run! with { Links = [link with { State = "FAILED", FailureMessage = "Erstfang verpasst." }] } });
+        if (!passport.Text.Contains("Gesperrt · Erstfang verpasst.", StringComparison.Ordinal) ||
+            passport.Text.Contains("Erstfang offen", StringComparison.Ordinal))
+            throw new InvalidOperationException("A blocked route must update the open passport with the recorded reason.");
         map.Close();
     }
 

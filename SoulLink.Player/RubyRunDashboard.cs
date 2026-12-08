@@ -10,6 +10,11 @@ internal sealed class RubyRunDashboard : TableLayoutPanel
     private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
     private readonly HoennMap map = new() { Dock = DockStyle.Fill };
     private readonly RichTextBox locations = new();
+    private readonly RichTextBox passport = new();
+    private readonly RowStyle passportRow = new(SizeType.Absolute, 0);
+    private readonly Control passportPanel;
+    private ClientRunView? run;
+    private int? selectedArea;
     private Color[] legendColors = [];
 
     public RubyRunDashboard()
@@ -18,9 +23,10 @@ internal sealed class RubyRunDashboard : TableLayoutPanel
         this.BackColor = DashboardTheme.Surface;
         this.Padding = new Padding(7);
         this.ColumnCount = 1;
-        this.RowCount = 2;
+        this.RowCount = 3;
         this.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         this.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        this.RowStyles.Add(this.passportRow);
 
         this.locations.Dock = DockStyle.Fill;
         this.locations.Multiline = true;
@@ -37,11 +43,31 @@ internal sealed class RubyRunDashboard : TableLayoutPanel
         legend.Dock = DockStyle.Fill;
         legend.TabStop = false;
         this.Controls.Add(legend, 0, 1);
+        this.passport.Dock = DockStyle.Fill;
+        this.passport.ReadOnly = true;
+        this.passport.DetectUrls = false;
+        this.passport.BorderStyle = BorderStyle.None;
+        this.passport.BackColor = DashboardTheme.Panel;
+        this.passport.ForeColor = DashboardTheme.Text;
+        this.passport.TabStop = false;
+        this.passport.AccessibleName = "Routenpass";
+        this.passportPanel = DashboardScrollHost.ForText(this.passport);
+        this.passportPanel.Dock = DockStyle.Fill;
+        this.passportPanel.TabStop = false;
+        this.passportPanel.Visible = false;
+        this.Controls.Add(this.passportPanel, 0, 2);
+        this.map.AreaSelected += area =>
+        {
+            this.selectedArea = area;
+            this.RenderPassport();
+        };
     }
 
     public void Render(ClientView view)
     {
         if (this.Disposing || this.IsDisposed || this.locations.IsDisposed) return;
+        this.run = view.Run;
+        this.RenderPassport();
         var peers = view.Run?.Players ?? [];
         var positions = peers.Select(p =>
         {
@@ -84,6 +110,47 @@ internal sealed class RubyRunDashboard : TableLayoutPanel
             }
             this.locations.Select(0, 0);
         }
+    }
+
+    private void RenderPassport()
+    {
+        this.passportPanel.Visible = this.selectedArea.HasValue;
+        this.passportRow.Height = this.selectedArea.HasValue ? this.LogicalToDeviceUnits(100) : 0;
+        if (this.selectedArea is not int area) return;
+
+        string title = RubyNames.Area(area);
+        string text = string.Join('\n', new[] { title }.Concat(RoutePassportLines(this.run, area)));
+        if (this.passport.Text.Replace("\r", "") == text) return;
+        this.passport.Text = text;
+        this.passport.Select(0, title.Length);
+        this.passport.SelectionColor = DashboardTheme.Accent;
+        this.passport.Select(0, 0);
+    }
+
+    internal static string[] RoutePassportLines(ClientRunView? run, int area)
+    {
+        if (run is null) return ["Warte auf einen Run."];
+        var link = run.Links?.FirstOrDefault(candidate => candidate.AreaId == area);
+        string? blocked = link?.State switch
+        {
+            "FAILED" => link.FailureMessage ?? "Erstfang im Run verpasst.",
+            "DEAD" => "Der Link dieses Fangorts ist tot.",
+            _ => null,
+        };
+        var lines = new List<string>();
+        if (blocked is not null) lines.Add($"Gesperrt · {blocked}");
+        else if (run.Phase == RunPhase.Lobby) lines.Add("Der Run hat noch nicht begonnen.");
+        foreach (var player in run.Players)
+        {
+            var caught = link?.Members.FirstOrDefault(member => member.PlayerId == player.Id)?.Pokemon.State;
+            string status = caught is not null ? $"Gefangen · {RubyNames.PokemonWithNickname(caught)}"
+                : blocked is not null ? "Gesperrt"
+                : player.FirstWildAreas.Contains(area) ? "Erstencounter vorbei"
+                : run.Phase is RunPhase.Active or RunPhase.Paused ? "Erstfang offen"
+                : "Kein Fang erfasst";
+            lines.Add($"{player.Name}  ·  {status}");
+        }
+        return lines.ToArray();
     }
 
     public void SetCartridge(string? path)
