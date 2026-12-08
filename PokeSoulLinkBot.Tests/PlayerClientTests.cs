@@ -299,8 +299,14 @@ public sealed class PlayerClientTests : IDisposable
             failed.Members.Add(player.Id, mon.Id);
         }
 
-        var progress = DashboardProjection.FromRun(new AutomationRun { Players = [.. players], Encounters = [failed] });
+        players[0].FirstWildAreas.Add(18);
+        var failure = new AutomationEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, "encounter-failed", "Erstfang in Route 103 verpasst.", Area: 18);
+        var newer = Enumerable.Range(0, 51).Select(_ => new AutomationEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, "caught", "Other route"));
+        var progress = DashboardProjection.FromRun(new AutomationRun { Players = [.. players], Encounters = [failed], History = [failure, .. newer] });
         Assert.Equal(new[] { 18 }, progress.CaughtAreas);
+        Assert.Equal([18], progress.Players[0].FirstWildAreas);
+        Assert.DoesNotContain(failure, progress.History);
+        Assert.Equal(failure.Message, Assert.Single(progress.Links!).FailureMessage);
         var view = new ClientView("", "", true, "", 0, "", null, null, progress, [], false);
         var dead = RosterGridData.From(view, RosterView.Dead);
         Assert.True(dead.ShowRouteColumn);

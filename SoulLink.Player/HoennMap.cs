@@ -13,6 +13,9 @@ internal sealed class HoennMap : Control
     private byte[]? flags;
     private bool attempted;
     private Point? pointer;
+    private int? selectedArea;
+
+    public event Action<int?>? AreaSelected;
 
     public HoennMap()
     {
@@ -31,6 +34,23 @@ internal sealed class HoennMap : Control
 
     public static Color PlayerColor(int index, MapPlayer player) => player.Live
         ? Color.FromArgb(unchecked((int)0xFF000000) | PlayerColors.Resolve(index, player.Color)) : DashboardTheme.Muted;
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (e.Button != MouseButtons.Left || this.artwork is null) return;
+        var (column, row) = CellAt(e.Location, this.ArtworkBounds());
+        int? hit = RubyDashboardCatalog.AreaAt(column, row);
+        this.SelectArea(hit is int area && RubyMapLabels.IsVisible(area, this.flags) ? area : null);
+    }
+
+    private void SelectArea(int? area)
+    {
+        if (this.selectedArea == area) return;
+        this.selectedArea = area;
+        this.AreaSelected?.Invoke(area);
+        this.Invalidate();
+    }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -53,6 +73,7 @@ internal sealed class HoennMap : Control
         this.artwork = image;
         this.labels = labels;
         this.attempted = attempted;
+        this.SelectArea(null);
         this.Invalidate();
     }
 
@@ -65,7 +86,7 @@ internal sealed class HoennMap : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        TextRenderer.DrawText(e.Graphics, "HOENN  /  LIVE-KARTE", this.Font, new Point(11, 4), DashboardTheme.Muted);
+        TextRenderer.DrawText(e.Graphics, "Hoenn · Ort für den Routenpass anklicken", this.Font, new Point(11, 4), DashboardTheme.Muted);
         var chart = new Rectangle(3, 22, Math.Max(1, this.Width - 6), Math.Max(1, this.Height - 24));
         if (this.artwork is null)
         {
@@ -74,13 +95,22 @@ internal sealed class HoennMap : Control
                 DashboardTheme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }
-        float scale = Math.Min(chart.Width / 28f, chart.Height / 15f);
+        var artworkBounds = this.ArtworkBounds();
+        float scale = artworkBounds.Width / 28f;
         if (scale < 2) return;
-        float left = chart.X + (chart.Width - 28 * scale) / 2;
-        float top = chart.Y + (chart.Height - 15 * scale) / 2;
+        float left = artworkBounds.X;
+        float top = artworkBounds.Y;
         e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
         e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-        e.Graphics.DrawImage(this.artwork, new RectangleF(left, top, 28 * scale, 15 * scale));
+        e.Graphics.DrawImage(this.artwork, artworkBounds);
+        if (this.selectedArea is int selected)
+        {
+            using var shade = new SolidBrush(Color.FromArgb(110, DashboardTheme.Accent));
+            for (int y = 0; y < 15; y++)
+                for (int x = 0; x < 28; x++)
+                    if (RubyDashboardCatalog.AreaAt(x, y) == selected)
+                        e.Graphics.FillRectangle(shade, left + x * scale, top + y * scale, scale, scale);
+        }
 
         MapPlayer? hoveredPlayer = null;
         Color hoveredColor = DashboardTheme.Accent;
@@ -121,8 +151,7 @@ internal sealed class HoennMap : Control
         }
         if (this.pointer is not { } mouse) return;
 
-        int column = (int)MathF.Floor((mouse.X - left) / scale);
-        int row = (int)MathF.Floor((mouse.Y - top) / scale);
+        var (column, row) = CellAt(mouse, artworkBounds);
         int? area = hoveredPlayer?.Area ?? RubyDashboardCatalog.AreaAt(column, row);
         if (area is null || area == 255 || (hoveredPlayer is null && !RubyMapLabels.IsVisible(area.Value, this.flags))) return;
         if (hoveredPlayer is null)
@@ -144,6 +173,20 @@ internal sealed class HoennMap : Control
         if (this.labels is not null && RubyDashboardCatalog.AreaAt(column, row) == area && RubyDashboardCatalog.LandmarkCellAt(column, row) is int cell)
             lines.AddRange(this.labels.LandmarkNames(area.Value, cell, this.flags));
         this.DrawHint(e.Graphics, mouse, string.Join('\n', lines), hoveredColor);
+    }
+
+    internal RectangleF ArtworkBounds()
+    {
+        var chart = new Rectangle(3, 22, Math.Max(1, this.Width - 6), Math.Max(1, this.Height - 24));
+        float scale = Math.Min(chart.Width / 28f, chart.Height / 15f);
+        return new RectangleF(chart.X + (chart.Width - 28 * scale) / 2, chart.Y + (chart.Height - 15 * scale) / 2,
+            28 * scale, 15 * scale);
+    }
+
+    private static (int Column, int Row) CellAt(Point point, RectangleF bounds)
+    {
+        float scale = bounds.Width / 28f;
+        return ((int)MathF.Floor((point.X - bounds.X) / scale), (int)MathF.Floor((point.Y - bounds.Y) / scale));
     }
 
     private void DrawHint(Graphics graphics, Point mouse, string label, Color accent)
