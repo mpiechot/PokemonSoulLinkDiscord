@@ -161,7 +161,7 @@ internal static class Program
             runtime.Diagnostic += (code, error) => PlayerDiagnostics.Report(code, error);
             using var form = new CompanionForm(runtime, emulator, RomSelection.ForProfile(home, profile?.Id), Path.Combine(home, "Bridge", profileKey),
                 requestedRom, profile, sprites, UseRemoteArtwork ? Path.Combine(home, "Artwork") : null,
-                profiles, testSlot, session, restoreHosting, launchOnOpen, resumeOnOpen);
+                profiles, testSlot, session, restoreHosting, launchOnOpen, resumeOnOpen, Path.Combine(home, "shortcuts.json"));
             Application.Run(form);
             PlayerDiagnostics.Report("player.window.closed");
             if (form.PendingUpdate is { } update)

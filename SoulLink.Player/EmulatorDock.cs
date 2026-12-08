@@ -234,8 +234,18 @@ internal sealed class EmulatorDock(Panel surface) : IDisposable
 
     public void Dispose() => this.Detach();
 
+    internal static bool IsMainWindow(nint handle, Process process)
+    {
+        if (GetWindowThreadProcessId(handle, out uint owner) == 0 || owner != (uint)process.Id) return false;
+        var title = new StringBuilder(256);
+        GetWindowText(handle, title, title.Capacity);
+        return IsGameTitle(title.ToString());
+    }
+
     private static nint FindMainWindow(uint processId) =>
-        FindWindow(processId, title => title.StartsWith("mGBA", StringComparison.OrdinalIgnoreCase));
+        FindWindow(processId, IsGameTitle);
+
+    private static bool IsGameTitle(string title) => title.StartsWith("mGBA", StringComparison.OrdinalIgnoreCase);
 
     private static nint FindWindow(uint processId, Func<string, bool> matchesTitle)
     {
