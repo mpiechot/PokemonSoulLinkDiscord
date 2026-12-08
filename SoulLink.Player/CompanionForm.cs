@@ -53,6 +53,9 @@ internal sealed class CompanionForm : PlayerWindow
     private readonly CancellationTokenSource updateLifetime = new();
     private readonly ContextMenuStrip programMenu = new();
     private readonly ContextMenuStrip gameMenu = new();
+    private readonly Dictionary<QuickAction, ToolStripMenuItem> quickActions;
+    private readonly PlayerShortcuts shortcuts;
+    private readonly PlayerHotkeys hotkeys;
     private readonly System.Windows.Forms.Timer refresh = new() { Interval = 200 };
     private bool started;
     private bool launching;
@@ -106,7 +109,7 @@ internal sealed class CompanionForm : PlayerWindow
     public CompanionForm(ClientRuntime runtime, PortableMgba emulator, RomSelection rom, string bridgeDirectory,
         string? requestedRom, PlayerProfile? profile, string sprites, string? artworkCache = null, PlayerProfileLibrary? profiles = null,
         int? testSlot = null, HostingSession? hostingSession = null, bool restoreHosting = false,
-        bool launchOnOpen = false, bool resumeOnOpen = false)
+        bool launchOnOpen = false, bool resumeOnOpen = false, string? shortcutPath = null)
     {
         this.runtime = runtime;
         this.emulator = emulator;
@@ -172,12 +175,29 @@ internal sealed class CompanionForm : PlayerWindow
         this.loadGame = new ToolStripMenuItem("Schnellladen (Slot 1)", null, async (_, _) => await this.ChangeGameStateAsync(loadSlot: 1));
         this.loadAutosave = new ToolStripMenuItem("Auto-Save laden", null, async (_, _) => await this.ChangeGameStateAsync(loadSlot: 2));
         this.rareCandy = new ToolStripMenuItem("Sonderbonbons verwenden …", null, async (_, _) => await this.UseRareCandyAsync());
+        var mapAction = new ToolStripMenuItem("Karte", null, (_, _) => this.ShowMap());
+        var wikiAction = new ToolStripMenuItem("PokéWiki", null, async (_, _) => await this.OpenWikiAsync());
+        var openActions = new ToolStripMenuItem("Schnellaktionen …", null, (_, _) => this.ShowQuickActions())
+        {
+            ShortcutKeyDisplayString = PlayerShortcuts.Describe(PlayerShortcuts.SearchKey),
+        };
+        this.quickActions = new Dictionary<QuickAction, ToolStripMenuItem>
+        {
+            [QuickAction.Map] = mapAction,
+            [QuickAction.Wiki] = wikiAction,
+            [QuickAction.Save] = this.saveGame,
+            [QuickAction.Load] = this.loadGame,
+            [QuickAction.Autosave] = this.loadAutosave,
+        };
+        this.shortcuts = new PlayerShortcuts(shortcutPath);
+        this.hotkeys = new PlayerHotkeys(this, this.IsDetachedGameWindow);
+        this.ApplyShortcuts();
         this.gameMenu.Items.AddRange([
             this.saveGame, this.loadGame, this.loadAutosave, new ToolStripSeparator(),
-            new ToolStripMenuItem("Karte", null, (_, _) => this.ShowMap()),
-            new ToolStripMenuItem("PokéWiki", null, async (_, _) => await this.OpenWikiAsync()),
+            mapAction, wikiAction,
             new ToolStripMenuItem("Tastenbelegung …", null, (_, _) => this.OpenKeyboardSettings()),
             this.rareCandy,
+            new ToolStripSeparator(), openActions,
         ]);
         this.editPlayerProfile = new ToolStripMenuItem("Spielerprofil bearbeiten …", null, async (_, _) => await this.EditPlayerProfileAsync());
         var hideLabels = new ToolStripMenuItem("Namensschilder ausblenden") { Checked = this.runtime.HideOverworldLabels };
@@ -570,6 +590,7 @@ internal sealed class CompanionForm : PlayerWindow
         this.updateLifetime.Cancel();
         this.updateLifetime.Dispose();
         this.updater?.Dispose();
+        this.hotkeys.Dispose();
         this.refresh.Dispose();
         this.dock.Dispose();
         this.game?.Dispose();
@@ -684,6 +705,41 @@ internal sealed class CompanionForm : PlayerWindow
             PlayerDiagnostics.Report("keyboard.open.failed", error);
             ToolWindow.Notice(this, "Tastenbelegung", "Die gespeicherte Tastenbelegung konnte nicht geöffnet werden.");
         }
+    }
+
+    private bool IsDetachedGameWindow(nint window) =>
+        !this.dock.Attached && this.game is { HasExited: false } process && EmulatorDock.IsMainWindow(window, process);
+
+    private void ApplyShortcuts()
+    {
+        this.hotkeys.SetBindings(this.shortcuts.Bindings);
+        foreach (var action in this.quickActions)
+            action.Value.ShortcutKeyDisplayString = PlayerShortcuts.Describe(this.shortcuts.Bindings.GetValueOrDefault(action.Key));
+    }
+
+    private void ShowQuickActions()
+    {
+        if (this.closing || !this.Enabled) return;
+        var options = this.quickActions.Select(action => new QuickActionOption(action.Key, action.Value.Text ?? "", action.Value.Enabled,
+            this.shortcuts.Bindings.GetValueOrDefault(action.Key))).ToArray();
+        nint foreground = PlayerHotkeys.GetForegroundWindow();
+        bool refocusDetachedGame = this.IsDetachedGameWindow(foreground);
+        using var search = new QuickActionsForm(options);
+        var result = search.ShowDialog(this);
+        if (this.closing || this.IsDisposed) return;
+        if (result == DialogResult.Retry)
+        {
+            using var settings = new ShortcutSettingsForm(this.shortcuts, options);
+            if (settings.ShowDialog(this) == DialogResult.OK) this.ApplyShortcuts();
+        }
+        if (search.SelectedAction != QuickAction.Wiki)
+        {
+            if (refocusDetachedGame && this.IsDetachedGameWindow(foreground)) PlayerHotkeys.SetForegroundWindow(foreground);
+            else this.dock.FocusGame();
+        }
+        if (result == DialogResult.OK && search.SelectedAction is QuickAction chosen &&
+            this.quickActions.TryGetValue(chosen, out var item) && item.Enabled)
+            item.PerformClick();
     }
 
     private void ShowMap()
@@ -929,6 +985,19 @@ internal sealed class CompanionForm : PlayerWindow
 
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == PlayerHotkeys.Message && !this.closing && this.hotkeys is { } shortcuts &&
+            shortcuts.CanDispatch((QuickAction)message.WParam.ToInt32(), message.LParam))
+        {
+            var action = (QuickAction)message.WParam.ToInt32();
+            nint key = message.LParam;
+            this.BeginInvoke(() =>
+            {
+                if (this.closing || !shortcuts.CanDispatch(action, key)) return;
+                if (action == QuickAction.Search) this.ShowQuickActions();
+                else if (this.quickActions.TryGetValue(action, out var item) && item.Enabled) item.PerformClick();
+            });
+            return;
+        }
         base.WndProc(ref message);
         const int moving = 0x0216, enterMove = 0x0231, exitMove = 0x0232;
         if (message.Msg == enterMove)

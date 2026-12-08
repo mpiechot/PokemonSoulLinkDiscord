@@ -1462,8 +1462,9 @@ internal static class DockSmokeTest
     private static void VerifyGameMenu(CompanionForm player, string home)
     {
         var actions = player.GameMenuItems.OfType<ToolStripMenuItem>().ToArray();
-        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Auto-Save laden", "Karte", "PokéWiki", "Tastenbelegung …", "Sonderbonbons verwenden …"];
-        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions.Take(3).Any(action => action.Enabled) || actions[^1].Enabled ||
+        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Auto-Save laden", "Karte", "PokéWiki", "Tastenbelegung …",
+            "Sonderbonbons verwenden …", "Schnellaktionen …"];
+        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions.Take(3).Any(action => action.Enabled) || actions[6].Enabled ||
             Descendants(player).OfType<Button>().Any(button => button.Text is "Karte" or "PokéWiki"))
             throw new InvalidOperationException("Game must offer the actions directly and gate emulator actions until the game is ready.");
         using var quantity = new RareCandyForm(3);
@@ -1478,7 +1479,47 @@ internal static class DockSmokeTest
         map.Close();
         Application.DoEvents();
         if (!map.IsDisposed || player.IsDisposed) throw new InvalidOperationException("Closing the idle map must keep the player open.");
+        VerifyQuickActions(player, actions[^1], home);
         VerifyPokeWiki(player, actions[4], home);
+    }
+
+    private static void VerifyQuickActions(CompanionForm player, ToolStripMenuItem launch, string home)
+    {
+        if (launch.ShortcutKeyDisplayString != "Strg+K") throw new InvalidOperationException("The menu must advertise Ctrl+K.");
+        Exception? failure = null;
+        player.BeginInvoke(() =>
+        {
+            var palette = Application.OpenForms.OfType<QuickActionsForm>().Single();
+            try
+            {
+                var search = Descendants(palette).OfType<TextBox>().Single();
+                var results = Descendants(palette).OfType<ListBox>().Single();
+                search.Text = "autosave";
+                if (results.Items.Count != 1 || results.Items[0] is not QuickActionOption { Id: QuickAction.Autosave, Enabled: false })
+                    throw new InvalidOperationException("The palette must find Auto-Save and disable it while the game is idle.");
+                search.Text = "pokewiki";
+                var run = Descendants(palette).OfType<Button>().Single(button => button.Text == "Ausführen");
+                if (!run.Enabled || results.SelectedItem is not QuickActionOption { Id: QuickAction.Wiki })
+                    throw new InvalidOperationException("Search must select enabled matches and ignore German accents.");
+                palette.DialogResult = DialogResult.Cancel;
+            }
+            catch (Exception error) { failure = error; }
+            finally { palette.Close(); }
+        });
+        launch.PerformClick();
+        if (failure is not null) throw failure;
+
+        string path = Path.Combine(home, "shortcut-probe.json");
+        var settings = new PlayerShortcuts(path);
+        settings.Save(new() { [QuickAction.Wiki] = Keys.Control | Keys.F7 });
+        if (new PlayerShortcuts(path).Bindings.GetValueOrDefault(QuickAction.Wiki) != (Keys.Control | Keys.F7))
+            throw new InvalidOperationException("A custom shortcut must survive reopening the player.");
+        try
+        {
+            settings.Save(new() { [QuickAction.Map] = PlayerShortcuts.SearchKey });
+            throw new InvalidOperationException("Ctrl+K must remain reserved for the palette.");
+        }
+        catch (InvalidDataException) { }
     }
 
     private static void VerifyMenuSelectionColor(CompanionForm player, ToolStripMenuItem item)
