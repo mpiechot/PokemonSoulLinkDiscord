@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
@@ -53,6 +54,7 @@ public sealed partial class ClientRuntime : BackgroundService
     private Task? overworldTask;
     private SessionInfo? session;
     private GameSnapshot? latest;
+    private (string Epoch, long Frame)? emulatorFrame;
     private GameSnapshot? evaluated;
     private string? lastFingerprint;
     private bool baseline = true;
@@ -61,7 +63,7 @@ public sealed partial class ClientRuntime : BackgroundService
     private int runDirty;
     private int reconnectFailures;
     private DateTimeOffset nextReconnect;
-    private DateTimeOffset nextObservation;
+    private long? lastObservationCompleted;
     private DateTimeOffset nextHeartbeat;
     private DateTimeOffset nextRepair;
     private long sequence;
@@ -95,6 +97,11 @@ public sealed partial class ClientRuntime : BackgroundService
 
     public event Action<string, Exception?>? Diagnostic;
 
+    public (string Epoch, long Frame)? EmulatorFrame
+    {
+        get { lock (this.stateGate) return this.emulatorFrame; }
+    }
+
     public ClientView Status()
     {
         lock (this.stateGate)
@@ -125,6 +132,7 @@ public sealed partial class ClientRuntime : BackgroundService
     {
         if (!this.allowSyntheticFrames && frame.LayoutId.StartsWith("synthetic", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Entwicklungsdaten werden im Spieler-Client nicht angenommen.");
+        if (frame.Version == Protocol.Version && frame.Type == "snapshot") this.RecordEmulatorFrame(frame.Epoch, frame.Frame);
         var snapshot = frame.Parse();
         lock (this.stateGate)
         {
@@ -144,6 +152,12 @@ public sealed partial class ClientRuntime : BackgroundService
                 if (this.localTracker.Observe(snapshot)) this.localView = this.localTracker.View();
             }
         }
+    }
+
+    private void RecordEmulatorFrame(string? epoch, long frame)
+    {
+        if (epoch is not { Length: >= 1 and <= 80 } || frame < 0) return;
+        lock (this.stateGate) this.emulatorFrame = (epoch, frame);
     }
 
     public async Task SelectLocalGameAsync(string romPath)
@@ -441,6 +455,7 @@ public sealed partial class ClientRuntime : BackgroundService
             this.nextReconnect = DateTimeOffset.MinValue;
             this.reconnectFailures = 0;
             await this.CloseConnectionAsync();
+            if (this.settings.Registration is not null) this.SetState("Run-Verbindung wird neu aufgebaut …");
         }
         finally { this.connectionGate.Release(); }
     }
@@ -475,7 +490,7 @@ public sealed partial class ClientRuntime : BackgroundService
                 }
                 await this.connectionGate.WaitAsync(stoppingToken);
                 try { await this.TickAsync(stoppingToken); }
-                catch (Exception exception) when (exception is not OperationCanceledException)
+                catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     this.SetState("Offline — tracking paused");
                     this.Note("Run-Verbindung unterbrochen (" + exception.GetType().Name + "). Neuer Versuch folgt automatisch.");
@@ -563,7 +578,8 @@ public sealed partial class ClientRuntime : BackgroundService
             this.reportedBridge = fresh;
             this.nextHeartbeat = now.AddSeconds(3);
         }
-        if (!finished && snapshot is not null && fresh && now >= this.nextObservation && !ReferenceEquals(this.evaluated, snapshot))
+        if (!finished && snapshot is not null && fresh && !ReferenceEquals(this.evaluated, snapshot) &&
+            (this.lastObservationCompleted is not long sent || this.clock.GetElapsedTime(sent) >= TimeSpan.FromMilliseconds(150)))
         {
             this.evaluated = snapshot;
             // Time/frame continue changing; only meaningful observations cross the network.
@@ -587,24 +603,38 @@ public sealed partial class ClientRuntime : BackgroundService
             bool pendingDeath = snapshot.Pokemon.Any(p => p.Hp == 0 && p.Container == Placement.Party);
             if (this.baseline || fingerprint != this.lastFingerprint || pendingDeath)
             {
-                this.nextObservation = this.clock.GetUtcNow().AddMilliseconds(200);
                 var observation = new Observation(Guid.NewGuid(), this.session!.SessionId, this.sequence, this.baseline, snapshot);
-                var result = await this.connection.InvokeAsync<ObservationResult>("Observe", observation, cancellationToken);
-                this.SetState(result.State + " — " + result.Message);
-                if (result.Accepted)
+                ObservationResult? result = null;
+                try
                 {
+                    result = await this.connection.InvokeAsync<ObservationResult>("Observe", observation, cancellationToken);
+                }
+                catch (HubException error) when (error.Message.EndsWith("Observation rate exceeded.", StringComparison.Ordinal))
+                {
+                    // Older hosts signal rate limiting as an invocation error.
+                }
+
+                this.lastObservationCompleted = this.clock.GetTimestamp();
+                if (result is null || result.State == ObservationResult.Throttled)
+                {
+                    this.evaluated = null;
+                }
+                else if (result.Accepted)
+                {
+                    this.SetState(result.State + " — " + result.Message);
                     this.sequence = result.NextSequence;
                     this.baseline = false;
                     this.lastFingerprint = fingerprint;
                 }
-                else if (result.State == "Reconnecting")
+                else
                 {
-                    await this.CloseConnectionAsync();
-                    return;
-                }
-                else if (result.State == "OutOfSync")
-                {
-                    this.lastFingerprint = null;
+                    this.SetState(result.State + " — " + result.Message);
+                    if (result.State == "Reconnecting")
+                    {
+                        await this.CloseConnectionAsync();
+                        return;
+                    }
+                    if (result.State == "OutOfSync") this.lastFingerprint = null;
                 }
             }
         }
@@ -669,6 +699,7 @@ public sealed partial class ClientRuntime : BackgroundService
                 {
                     this.bridgeReconnected = true;
                     this.bridgeSeen = null;
+                    this.emulatorFrame = null;
                 }
                 this.Note("mGBA bridge connected on loopback.");
                 this.Diagnostic?.Invoke("bridge.connected", null);
@@ -696,6 +727,8 @@ public sealed partial class ClientRuntime : BackgroundService
                             if (frame is { Version: Protocol.Version, Type: "overworld" })
                             {
                                 this.overworld.Observe(stream, frame);
+                                if (frame.EmulatorFrame is long emulatorFrame && this.items.MatchesBridge(stream, frame.ItemSession, frame.Epoch))
+                                    this.RecordEmulatorFrame(frame.Epoch, emulatorFrame);
                                 var (color, showLabels) = this.OverworldStyle();
                                 var style = (frame.Epoch, color, showLabels);
                                 var now = this.clock.GetUtcNow();
@@ -745,25 +778,42 @@ public sealed partial class ClientRuntime : BackgroundService
 
     private async Task CloseConnectionAsync()
     {
-        if (this.overworldCancellation is { } cancellation)
-        {
-            await cancellation.CancelAsync();
-            if (this.overworldTask is { } task) await task;
-            cancellation.Dispose();
-            this.overworldCancellation = null;
-            this.overworldTask = null;
-        }
-
-        if (this.connection is not null) await this.connection.DisposeAsync();
+        var connection = this.connection;
+        var task = this.overworldTask;
+        using var cancellation = this.overworldCancellation;
         this.connection = null;
+        this.overworldCancellation = null;
+        this.overworldTask = null;
         this.session = null;
         this.baseline = true;
         this.evaluated = null;
         this.lastFingerprint = null;
         this.reportedBridge = null;
+        this.lastObservationCompleted = null;
         this.nextRepair = DateTimeOffset.MinValue;
         lock (this.stateGate) this.run = null;
+
+        try
+        {
+            if (cancellation is not null) await cancellation.CancelAsync();
+            if (task is not null) await task;
+        }
+        catch (Exception error) when (IsConnectionCloseError(error))
+        {
+            this.Diagnostic?.Invoke("run.overworld.close.failed", error);
+        }
+        finally
+        {
+            try { if (connection is not null) await connection.DisposeAsync(); }
+            catch (Exception error) when (IsConnectionCloseError(error))
+            {
+                this.Diagnostic?.Invoke("run.connection.close.failed", error);
+            }
+        }
     }
+
+    private static bool IsConnectionCloseError(Exception error) =>
+        error is WebSocketException or SocketException or IOException or OperationCanceledException;
 
     private void SaveSettings(ClientSettings settings)
     {

@@ -14,6 +14,7 @@ public sealed record BridgeFrame
     public string LayoutId { get; init; } = "";
     public string Epoch { get; init; } = "";
     public long Frame { get; init; }
+    public long? EmulatorFrame { get; init; }
     public long PlaySeconds { get; init; }
     public uint? TrainerId { get; init; }
     public int? Money { get; init; }

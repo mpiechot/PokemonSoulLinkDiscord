@@ -94,9 +94,11 @@ internal sealed class CompanionForm : PlayerWindow
     private DateTimeOffset nextCheckpointAttempt;
     private bool savingInitialCheckpoint;
     private bool emulatorExitReported;
-    private bool stalledFramesReported;
+    private string? emulatorStall;
     private DateTimeOffset lastFrameProgress;
+    private DateTimeOffset lastEmulatorFrameProgress;
     private (string Epoch, long Frame)? lastFrame;
+    private (string Epoch, long Frame)? lastEmulatorFrame;
     private PokemonTradeForm? pokemonTrade;
     private PokemonTradeOfferForm? tradeOffer;
     private Guid lastTradeOffer;
@@ -1090,8 +1092,9 @@ internal sealed class CompanionForm : PlayerWindow
         this.initialCheckpointRun = null;
         this.nextCheckpointAttempt = DateTimeOffset.MinValue;
         this.emulatorExitReported = false;
-        this.stalledFramesReported = false;
+        this.emulatorStall = null;
         this.lastFrame = null;
+        this.lastEmulatorFrame = null;
         this.gameError = null;
         this.shutdownError = null;
         if (this.map is { IsDisposed: false } map) map.Map.SetCartridge(null);
@@ -1152,6 +1155,7 @@ internal sealed class CompanionForm : PlayerWindow
             });
             if (this.closing) return;
             this.lastFrameProgress = DateTimeOffset.UtcNow;
+            this.lastEmulatorFrameProgress = this.lastFrameProgress;
             PlayerDiagnostics.Report("emulator.started", fields: new { resume });
             if (this.map is { IsDisposed: false } openMap) openMap.Map.SetCartridge(path);
             this.dockingEnabled = true;
@@ -1218,17 +1222,27 @@ internal sealed class CompanionForm : PlayerWindow
         {
             this.lastFrame = (snapshot.Epoch, snapshot.Frame);
             this.lastFrameProgress = now;
-            if (this.stalledFramesReported) PlayerDiagnostics.Report("emulator.frames.recovered");
-            this.stalledFramesReported = false;
         }
-        if (!this.stalledFramesReported && now - this.lastFrameProgress >= TimeSpan.FromSeconds(12))
+        if (this.runtime.EmulatorFrame is { } emulatorFrame && this.lastEmulatorFrame != emulatorFrame)
         {
-            this.stalledFramesReported = true;
-            PlayerDiagnostics.Report("emulator.frames.stalled", fields: new
+            this.lastEmulatorFrame = emulatorFrame;
+            this.lastEmulatorFrameProgress = now;
+        }
+
+        var timeout = TimeSpan.FromSeconds(12);
+        string? stall = now - this.lastEmulatorFrameProgress >= timeout ? "emulator.frames.stalled"
+            : now - this.lastFrameProgress >= timeout ? "emulator.snapshots.stalled" : null;
+        if (stall == this.emulatorStall) return;
+        this.emulatorStall = stall;
+        if (stall is null) PlayerDiagnostics.Report("emulator.frames.recovered");
+        else
+        {
+            PlayerDiagnostics.Report(stall, fields: new
             {
                 run = view.Run?.Id,
                 phase = view.Run?.Phase,
-                frames = this.lastFrame?.Frame,
+                receivedFrame = this.lastEmulatorFrame?.Frame,
+                acceptedFrame = this.lastFrame?.Frame,
                 inBattle = view.Snapshot?.InBattle,
                 hasOwnedBridge = this.runtime.OwnedBridgeReady,
             });

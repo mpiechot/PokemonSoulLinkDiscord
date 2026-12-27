@@ -11,13 +11,15 @@ public sealed class AutomationHub : Hub
     private readonly AutomationEngine engine;
     private readonly IOptions<SoulLinkOptions> options;
     private readonly RunChangeBroadcast updates;
+    private readonly TimeProvider clock;
 
     /// <summary>Initializes the run-bound transport adapter.</summary>
-    public AutomationHub(AutomationEngine engine, IOptions<SoulLinkOptions> options, RunChangeBroadcast updates)
+    public AutomationHub(AutomationEngine engine, IOptions<SoulLinkOptions> options, RunChangeBroadcast updates, TimeProvider? clock = null)
     {
         this.engine = engine;
         this.options = options;
         this.updates = updates;
+        this.clock = clock ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -74,15 +76,16 @@ public sealed class AutomationHub : Hub
             throw new HubException("Read tracking is disabled.");
         }
 
-        var now = DateTimeOffset.UtcNow;
-        if (this.Context.Items.TryGetValue("lastObservation", out object? last) &&
-            now - (DateTimeOffset)last! < TimeSpan.FromMilliseconds(150))
+        var player = this.Registration();
+        long now = this.clock.GetTimestamp();
+        if (this.Context.Items.TryGetValue("lastObservation", out object? last) && last is long timestamp &&
+            this.clock.GetElapsedTime(timestamp, now) < TimeSpan.FromMilliseconds(150))
         {
-            throw new HubException("Observation rate exceeded.");
+            return new ObservationResult(false, ObservationResult.Throttled, "Spieldaten werden automatisch erneut gesendet.", observation.Sequence);
         }
 
         this.Context.Items["lastObservation"] = now;
-        return this.engine.Observe(this.Registration(), observation);
+        return this.engine.Observe(player, observation);
     }
 
     /// <summary>Updates liveness independently of game changes.</summary>
