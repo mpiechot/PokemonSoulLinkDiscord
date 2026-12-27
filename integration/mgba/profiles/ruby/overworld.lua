@@ -25,6 +25,7 @@ return function(readCore, profile)
     local marker, markerTail, paletteMarker, tileCount = 0x534C, 0x4156, 0x5340, 16
     local parts, tracks, paletteKeys = {}, {}, {}
     local lastPacket, lastPacketAt, cleared = nil, nil, false
+    local lastPose, lastLayout, lastTile
     local localColor, localTint, showLabels = nil, nil, true
     local glyphs = {
         A={2,5,7,5,5}, B={6,5,6,5,6}, C={3,4,4,4,3}, D={6,5,5,5,6}, E={7,4,6,4,7}, F={7,4,6,4,4},
@@ -34,7 +35,7 @@ return function(readCore, profile)
         Y={5,5,2,2,2}, Z={7,1,2,4,7}, ["0"]={7,5,5,5,7}, ["1"]={2,6,2,2,7}, ["2"]={6,1,2,4,7},
         ["3"]={6,1,2,1,6}, ["4"]={5,5,7,1,1}, ["5"]={7,4,6,1,6}, ["6"]={3,4,6,5,2}, ["7"]={7,1,2,2,2},
         ["8"]={2,5,2,5,2}, ["9"]={2,5,3,1,6}, [" "]={0,0,0,0,0}, ["-"]={0,0,7,0,0},
-        ["_"]={0,0,0,0,7}, ["."]={0,0,0,0,2}, ["?"]={6,1,2,0,2},
+        ["_"]={0,0,0,0,7}, ["."]={0,0,0,0,2}, ["?"]={6,1,2,0,2}, ["\1"]={7,0,7,0,7},
         ["\196"]={5,2,5,7,5}, ["\214"]={5,2,5,5,2}, ["\220"]={5,0,5,5,7}, ["\223"]={2,5,6,5,6},
     }
 
@@ -86,7 +87,7 @@ return function(readCore, profile)
             core:read8(object + 4) ~= spriteId or (core:read8(sprite + 0x3E) & 3) ~= 3 then return end
         local width, height = core:read32(layout), core:read32(layout + 4)
         if width < 1 or width > 1024 or height < 1 or height > 1024 then return end
-        return {object = object, sprite = sprite, objectId = objectId, width = width, height = height,
+        return {object = object, sprite = sprite, objectId = objectId, width = width, height = height, layout = layout,
             group = core:read8(profile.save1 + 4), number = core:read8(profile.save1 + 5),
             x = cameraOrigin(core, profile.save1, totalX, camera + 0x10),
             y = cameraOrigin(core, profile.save1 + 2, totalY, camera + 0x14),
@@ -312,13 +313,19 @@ return function(readCore, profile)
         return pose
     end
 
+    local function badge(pose)
+        if pose.busy then return "\1", pose.color or 0xFFFFFF end
+        if showLabels then return pose.label, pose.color end
+    end
+
     local function labelPalette(core, localField)
         local colors, indexes = {}, {}
         for _, track in pairs(tracks) do
             local pose = track.target
-            if pose[1] == localField.group and pose[2] == localField.number and pose.label and #pose.label > 0 and not indexes[pose.color] then
-                colors[#colors + 1] = pose.color
-                indexes[pose.color] = true
+            local label, color = badge(pose)
+            if pose[1] == localField.group and pose[2] == localField.number and label and #label > 0 and not indexes[color] then
+                colors[#colors + 1] = color
+                indexes[color] = true
             end
         end
         if #colors == 0 then return end
@@ -405,7 +412,7 @@ return function(readCore, profile)
         local incoming, count = {}, 0
         local duration = lastPacket and math.max(3, math.min(10, tick - lastPacket)) or 4
         for record in line:gmatch("%S+") do
-            local key, payload = record:match("^(%x+):(.+)$")
+            local key, busy, payload = record:match("^(%x+)(!?):(.+)$")
             if not key or #key ~= 32 or count == 11 or incoming[key] then return end
             local values, tint, label = payload:match("^([%d:%-]+):(%x%x%x%x%x%x):(%x*)$")
             values = values or payload:match("^([%d:%-]+)$")
@@ -423,6 +430,7 @@ return function(readCore, profile)
                 pose.color = tonumber(tint, 16)
                 pose.label = label:gsub("%x%x", function(pair) return string.char(tonumber(pair, 16)) end)
             end
+            pose.busy = busy == "!"
             local previous = tracks[key]
             local source = previous and interpolate(previous, tick)
             if source and (source[1] ~= pose[1] or source[2] ~= pose[2] or
@@ -441,8 +449,7 @@ return function(readCore, profile)
         restoreLocalTint(core)
         local localSlot = tintLocalPlayer(core, localField)
         if localSlot then used[localSlot] = true end
-        local labelSlot, labelColors
-        if showLabels then labelSlot, labelColors = labelPalette(core, localField) end
+        local labelSlot, labelColors = labelPalette(core, localField)
         if labelSlot then used[labelSlot] = true end
         for key, track in pairs(tracks) do
             local p = interpolate(track, tick)
@@ -457,10 +464,10 @@ return function(readCore, profile)
                     local subpriority = (16 - (((screenY + 8) & 255) >> 4)) * 2 + depth[p[10] + 1] + 1
                     if slot and draw(core, key, info, p[8], x, y - info.height // 2, p[5], p[6], p[9], slot, p[11], p[12], subpriority) then
                         visible[key], used[slot] = true, true
-                        local label = track.target.label
+                        local label, badgeColor = badge(track.target)
                         if labelSlot and label and #label > 0 and screenX > 0 and screenX < 240 and screenY > 0 and screenY < 160 and
-                            drawLabel(core, key .. "n", localField, label, track.target.color, screenX + p[5],
-                                screenY - info.height + p[6] - 3, labelSlot, labelColors[track.target.color]) then
+                            drawLabel(core, key .. "n", localField, label, badgeColor, screenX + p[5],
+                                screenY - info.height + p[6] - 3, labelSlot, labelColors[badgeColor]) then
                             visible[key .. "n"] = true
                         end
                         if p[13] >= 0 and (p[7] == 2 or p[7] == 92) then
@@ -481,23 +488,29 @@ return function(readCore, profile)
         palettes(core, used)
     end
 
-    local format = '{"mapGroup":%d,"mapNumber":%d,"x":%d,"y":%d,"offsetX":%d,"offsetY":%d,"graphics":%d,"image":%d,' ..
+    local format = '{"busy":%s,"mapGroup":%d,"mapNumber":%d,"x":%d,"y":%d,"offsetX":%d,"offsetY":%d,"graphics":%d,"image":%d,' ..
         '"flip":%d,"elevation":%d,"priority":%d,"subsprite":%d,"surfImage":%d,"surfOffsetY":%d,"surfFlip":%d}'
     return {
         update = update,
         style = function(color, labels) localColor, showLabels = color, labels end,
         step = function(tick, capture)
             local localField = field(core)
-            if not localField then
-                if (localTint or next(parts)) and isRuby(core) then clear(core) end
-                if capture then return "null" end
-                return
+            if localField then render(core, localField, tick)
+            elseif (localTint or next(parts)) and isRuby(core) then clear(core) end
+
+            if not capture then return end
+            local pose = localField and sample(core, localField)
+            if pose then
+                lastPose, lastLayout, lastTile = pose, localField.layout, core:read32(profile.save1)
+                return string.format(format, "false", table.unpack(pose))
             end
-            render(core, localField, tick)
-            if capture then
-                local pose = sample(core, localField)
-                return pose and string.format(format, table.unpack(pose)) or "null"
+            -- A menu can replace the field callback and hide the sprite without moving the player.
+            if lastPose and isRuby(core) and core:read32(profile.mapHeader) == lastLayout and core:read32(profile.save1) == lastTile and
+                core:read8(profile.save1 + 4) == lastPose[1] and core:read8(profile.save1 + 5) == lastPose[2] then
+                return string.format(format, "true", table.unpack(lastPose))
             end
+            lastPose = nil
+            return "null"
         end,
         hide = function()
             if isRuby(core) then clear(core) end
@@ -505,6 +518,7 @@ return function(readCore, profile)
         reset = function()
             if isRuby(core) then clear(core) end
             tracks, parts, lastPacket, lastPacketAt, cleared = {}, {}, nil, nil, false
+            lastPose, lastLayout, lastTile = nil, nil, nil
             localTint, localColor, showLabels = nil, nil, true
         end,
     }

@@ -92,6 +92,11 @@ public sealed class AutomationTests : IDisposable
         Assert.Empty(this.engine.ExchangeOverworld(second.Registration, second.Session.SessionId, pose with { MapGroup = 1 }));
         Assert.Equal(new OverworldPlayer(first.Registration.PlayerId, pose),
             Assert.Single(this.engine.ExchangeOverworld(second.Registration, second.Session.SessionId, pose)));
+        var menu = Protocol.Deserialize<OverworldPose>(Protocol.Serialize(pose with { Busy = true }));
+        this.engine.ExchangeOverworld(first.Registration, first.Session.SessionId, menu);
+        Assert.Equal(new OverworldPlayer(first.Registration.PlayerId, pose with { Busy = true }),
+            Assert.Single(this.engine.ExchangeOverworld(second.Registration, second.Session.SessionId, pose)));
+        Assert.Empty(this.engine.ExchangeOverworld(second.Registration, second.Session.SessionId, pose with { MapNumber = 17 }));
 
         var next = this.engine.Connect(first.Registration, new Hello(first.Registration.ClientId));
         Assert.Throws<UnauthorizedAccessException>(() => this.engine.ExchangeOverworld(first.Registration, first.Session.SessionId, pose));
@@ -360,6 +365,86 @@ public sealed class AutomationTests : IDisposable
         }).Accepted);
         view = this.engine.View(client.Registration);
         Assert.True(Assert.Single(EncounterCatchChecks.ForPlayer(view, Assert.Single(view.Players))).Allowed);
+    }
+
+    [Fact]
+    public void HostCanReviveRenameAndMovePokemonIntoAStandaloneLinkAtomically()
+    {
+        const int area = 16;
+        var group = this.engine.CreateGroup("Spielrunde");
+        var run = this.engine.CreateGroupRun(group.Id, new GroupRunRequest("Rubin"));
+        var invitation = new AutomationRun { Invitation = run.Invitation };
+        var first = this.Join(invitation, "Erster");
+        var second = this.Join(invitation, "Zweiter");
+        foreach (var client in new[] { first, second })
+            Assert.True(this.Send(client, 1, true, Snapshot(1, Mon(1))).Accepted);
+        this.engine.ChangeGroupRun(group.Id, run.Id, "start");
+        foreach (var client in new[] { first, second })
+        {
+            int species = client == first ? 25 : 74;
+            Assert.True(this.Send(client, 2, false, Snapshot(3, Mon(1), Mon(2) with { Species = species }) with
+            {
+                WildBattles = [new(area, 2, 3, 7, Species: species)],
+            }).Accepted);
+        }
+
+        this.engine.SetDeath($"group:{group.Id:N}", run.Id, area, dead: true);
+        var editor = this.engine.GroupLinkEditor(group.Id, run.Id);
+        var old = Assert.Single(editor.Links);
+        Assert.True(editor.SupportsFullEditing);
+        Assert.True(old.Dead && old.Locked);
+        var firstMember = old.Members[first.Registration.PlayerId];
+        var secondMember = old.Members[second.Registration.PlayerId];
+        var starter = editor.Players.Single(player => player.Id == first.Registration.PlayerId).Pokemon.Single(mon => mon.Id != firstMember).Id;
+        var route = new HostLinkDraft(old.Id, area, "Küstenpartner", new() { [first.Registration.PlayerId] = starter }, Revive: true);
+        var custom = new HostLinkDraft(null, null, "Zweites Paar", new() { [first.Registration.PlayerId] = firstMember, [second.Registration.PlayerId] = secondMember });
+        Assert.Throws<InvalidDataException>(() => this.engine.EditGroupLinks(group.Id, run.Id, new EditLinksRequest(editor.Revision, null)
+        {
+            Drafts = [route, custom with { Members = new() { [second.Registration.PlayerId] = firstMember } }],
+        }));
+        Assert.True(Assert.Single(this.engine.View(first.Registration).Encounters).Dead);
+
+        this.engine.EditGroupLinks(group.Id, run.Id, new EditLinksRequest(editor.Revision, null) { Drafts = [route, custom] });
+        var restoredEngine = new AutomationEngine(this.store);
+        var restored = restoredEngine.View(first.Registration);
+        var named = restored.Encounters.Single(link => link.Id == old.Id);
+        Assert.Equal("Küstenpartner", named.CustomName);
+        Assert.False(named.Dead);
+        Assert.Equal(starter, Assert.Single(named.Members).Value);
+        var standalone = restored.Encounters.Single(link => link.Area > Encounter.StarterArea);
+        Assert.Equal("Zweites Paar", standalone.DisplayName(restored.Edition));
+        Assert.NotNull(standalone.GroupId);
+        Assert.False(standalone.Dead);
+        Assert.All(restored.Players.SelectMany(player => player.Pokemon), pokemon => Assert.False(pokemon.Dead));
+        Assert.DoesNotContain(area, restored.Players.Single(player => player.Id == second.Registration.PlayerId).FirstWildAreas);
+        Assert.Single(restored.History, item => item.Kind == "death-undone");
+        Assert.Throws<InvalidOperationException>(() => this.engine.EditGroupLinks(group.Id, run.Id,
+            new EditLinksRequest(editor.Revision, null) { Drafts = [route, custom] }));
+    }
+
+    [Fact]
+    public void HostCanRestoreAFailedRouteAndSaveAnEmptyNamedLink()
+    {
+        const int area = 13;
+        var group = this.engine.CreateGroup("Spielrunde");
+        var run = this.engine.CreateGroupRun(group.Id, new GroupRunRequest("Rubin"));
+        var client = this.Join(new AutomationRun { Invitation = run.Invitation }, "Spieler");
+        Assert.True(this.Send(client, 1, true, Snapshot(1, Mon(1))).Accepted);
+        this.engine.ChangeGroupRun(group.Id, run.Id, "start");
+        Assert.True(this.Send(client, 2, false, Snapshot(3, Mon(1)) with { Area = area, WildBattles = [new(area, 2, 3, 4, Species: 129)] }).Accepted);
+        var editor = this.engine.GroupLinkEditor(group.Id, run.Id);
+        var failed = Assert.Single(editor.Links);
+        this.engine.EditGroupLinks(group.Id, run.Id, new EditLinksRequest(editor.Revision, null)
+        {
+            Drafts = [new(failed.Id, area, null, [], Revive: true), new(null, null, "Für später", [])],
+        });
+        var view = this.engine.View(client.Registration);
+        Assert.False(view.Encounters.Single(link => link.Area == area).Failed);
+        Assert.DoesNotContain(area, Assert.Single(view.Players).FirstWildAreas);
+        var empty = view.Encounters.Single(link => link.Area > Encounter.StarterArea);
+        Assert.Equal("Für später", empty.CustomName);
+        Assert.Empty(empty.Members);
+        Assert.Null(empty.GroupId);
     }
 
     [Fact]

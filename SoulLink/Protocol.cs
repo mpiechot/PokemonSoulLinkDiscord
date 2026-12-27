@@ -143,6 +143,8 @@ public sealed class AutomationRun
     public byte ArenaProgress => this.Players.Count == 0 ? (byte)0 :
         this.Players.Aggregate(byte.MaxValue, (shared, player) => (byte)(shared & player.ArenaProgress));
     public List<Encounter> Encounters { get; set; } = [];
+    // Manual links use slots above StarterArea so they never compete with a geographic encounter.
+    public int LastManualLinkSlot { get; set; } = Encounter.StarterArea;
     public List<AutomationEvent> History { get; set; } = [];
     public List<string> AdditionalRules { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -208,9 +210,13 @@ public sealed class Encounter
 
     public Guid Id { get; set; } = Guid.NewGuid();
     public int Area { get; set; }
+    public string? CustomName { get; set; }
     public int MapGroup { get; set; }
     public int MapNumber { get; set; }
-    public string Name => this.Area == StarterArea ? "Starter" : AreaCatalog.Name(this.Area);
+    public string Name => this.CustomName ?? (this.Area > StarterArea ? "Freier Link" :
+        this.Area == StarterArea ? "Starter" : AreaCatalog.Name(this.Area));
+
+    public string DisplayName(string? edition) => this.CustomName ?? (this.Area > StarterArea ? "Freier Link" : GameProfiles.AreaName(edition, this.Area));
     public Guid? GroupId { get; set; }
     public bool Dead { get; set; }
     public bool Failed { get; set; }
@@ -280,16 +286,30 @@ public sealed record StarterLinkRequest(Dictionary<Guid, Guid>? Members);
 public sealed record HostLinkEditor(string Revision, HostLinkPlayer[] Players, HostLinkRow[] Links)
 {
     public bool SupportsLinkCorrections { get; init; }
+    public bool SupportsFullEditing { get; init; }
 }
 public sealed record HostLinkPlayer(Guid Id, string Name, HostLinkPokemon[] Pokemon);
 public sealed record HostLinkPokemon(Guid Id, int Species, string Nickname, int? Level, int MetArea, Placement Container)
 {
     public bool Assignable { get; init; } = true;
+    public bool Dead { get; init; }
+    public bool IsEgg { get; init; }
 }
-public sealed record HostLinkRow(int Area, bool Locked, Dictionary<Guid, Guid> Members);
+public sealed record HostLinkRow(int Area, bool Locked, Dictionary<Guid, Guid> Members)
+{
+    public Guid Id { get; init; }
+    public string? Name { get; init; }
+    public bool Dead { get; init; }
+    public bool Failed { get; init; }
+}
 public sealed record HostLinkEdit(int Area, Dictionary<Guid, Guid> Members);
 public sealed record HostLinkCorrection(int Area, int? Destination);
+public sealed record HostLinkDraft(Guid? Id, int? Area, string? Name, Dictionary<Guid, Guid> Members, bool Revive = false)
+{
+    public const int NameLimit = 64;
+}
 public sealed record EditLinksRequest(string Revision, HostLinkEdit[]? Links)
 {
     public HostLinkCorrection[]? Corrections { get; init; }
+    public HostLinkDraft[]? Drafts { get; init; }
 }

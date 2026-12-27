@@ -703,6 +703,27 @@ internal static class DockSmokeTest
         if (!changes.Corrections!.SequenceEqual(new HostLinkCorrection[] { new(13, null), new(16, 13), new(17, null) }) ||
             changes.Links!.Single(row => row.Area == 13).Members[player] != second)
             throw new InvalidOperationException("Whole-link corrections did not preserve the source rows and memberships.");
+
+        var oldId = Guid.NewGuid();
+        var full = snapshot with
+        {
+            SupportsFullEditing = true,
+            Links = [new(16, true, new() { [player] = first }) { Id = oldId, Dead = true }],
+        };
+        using var fullEditor = new LinkEditorForm("Rubin", full, _ => Task.CompletedTask, player);
+        var fullGrid = Descendants(fullEditor).OfType<DataGridView>().Single();
+        fullGrid.CurrentCell = fullGrid.Rows.Cast<DataGridViewRow>().Single(row => Equals(row.Cells[0].Value, "Route 101 (tot)")).Cells[0];
+        if (!Descendants(fullEditor).OfType<Button>().Single(button => button.Text == "Wiederbeleben").Enabled ||
+            !fullEditor.ReviveLink(16) || !fullEditor.RenameLink(16, "Neue Chance"))
+            throw new InvalidOperationException("A dead link must expose recovery and renaming in the full editor.");
+        int custom = fullEditor.CreateLink("Freies Paar");
+        if (!fullEditor.MovePokemon(player, first, 16, custom)) throw new InvalidOperationException("The recovered member could not be moved.");
+        var drafts = fullEditor.Changes().Drafts!;
+        var restored = drafts.Single(row => row.Id == oldId);
+        var created = drafts.Single(row => row.Id is null);
+        if (restored.Name != "Neue Chance" || !restored.Revive || restored.Members.Count != 0 ||
+            created.Area is not null || created.Name != "Freies Paar" || created.Members[player] != first)
+            throw new InvalidOperationException("The full host editor did not serialize revival, custom names and free membership changes.");
     }
 
     internal static void VerifyFirstHostConnection(string home)

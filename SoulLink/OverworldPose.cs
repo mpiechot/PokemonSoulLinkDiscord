@@ -5,6 +5,8 @@ public sealed record OverworldPose(
     int Graphics, int Image, int Flip, int Elevation, int Priority, int Subsprite,
     int SurfImage = -1, int SurfOffsetY = 0, int SurfFlip = 0)
 {
+    public bool Busy { get; init; }
+
     public bool IsValid() =>
         this.MapGroup is >= 0 and <= 255 && this.MapNumber is >= 0 and <= 255 &&
         this.X is >= -32 and <= 16416 && this.Y is >= -32 and <= 16416 &&
