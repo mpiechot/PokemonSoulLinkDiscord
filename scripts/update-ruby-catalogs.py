@@ -35,7 +35,9 @@ write_catalog("SpeciesCatalog", species, "string",
 sections = json.loads(fetch("src/data/region_map/region_map_sections.json"))["map_sections"]
 section_ids = {section["id"]: i for i, section in enumerate(sections)}
 areas = [f'        [{i}] = "{item["id"].removeprefix("MAPSEC_").replace("_", " ").title()}",' for i, item in enumerate(sections)]
-write_catalog("AreaCatalog", areas, "string", '    public static string Name(int id) => Values.GetValueOrDefault(id, "Area #" + id);')
+write_catalog("AreaCatalog", areas, "string",
+              '    public static IEnumerable<int> KnownAreas => Values.Keys;\n\n'
+              '    public static string Name(int id) => Values.GetValueOrDefault(id, "Area #" + id);')
 
 groups = json.loads(fetch("data/maps/map_groups.json"))
 maps = [(group, number, name) for group, label in enumerate(groups["group_order"]) for number, name in enumerate(groups[label])]

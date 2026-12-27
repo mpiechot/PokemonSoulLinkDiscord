@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using SoulLink;
@@ -22,13 +23,13 @@ internal sealed class OverworldBridge(ItemBridge items, TimeProvider clock)
 
     public async Task RunAsync(HubConnection hub, Func<bool> finished, Func<ClientPlayerView[]> players, CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(Interval);
         bool published = false;
         bool rendered = false;
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
+            while (!cancellationToken.IsCancellationRequested)
             {
+                await Task.Delay(Interval, cancellationToken);
                 var sample = Volatile.Read(ref this.latest);
                 var pose = sample is not null && clock.GetElapsedTime(sample.Received) < MaxSampleAge && !finished()
                     ? sample.Pose : null;
@@ -60,7 +61,7 @@ internal sealed class OverworldBridge(ItemBridge items, TimeProvider clock)
                     return;
                 }
                 catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
-                    error is HubException or InvalidOperationException or IOException or SocketException or OperationCanceledException)
+                    error is HubException or InvalidOperationException or IOException or SocketException or WebSocketException or OperationCanceledException)
                 {
                     // The last pose expires on the server and the emulator independently.
                 }

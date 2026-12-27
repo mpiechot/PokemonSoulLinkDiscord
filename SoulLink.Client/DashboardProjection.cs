@@ -25,15 +25,16 @@ internal static class DashboardProjection
                 var player = playerById[pair.Key];
                 return (player.Id, player.Name, Pokemon: player.Pokemon.Single(p => p.Id == pair.Value));
             }).ToArray();
-            return new DashboardLink(GameProfiles.AreaName(run.Edition, encounter.Area), StatusPresenter.LinkState(encounter, members.Select(m => m.Pokemon)),
-                members.Select(m => new DashboardLinkMember(m.Name, ProjectPokemon(m.Pokemon), m.Id)).ToArray(), encounter.Area, encounter.Id)
+            int? area = encounter.Area <= Encounter.StarterArea ? encounter.Area : null;
+            return new DashboardLink(encounter.DisplayName(run.Edition), StatusPresenter.LinkState(encounter, members.Select(m => m.Pokemon)),
+                members.Select(m => new DashboardLinkMember(m.Name, ProjectPokemon(m.Pokemon), m.Id)).ToArray(), area, encounter.Id)
             {
                 FailureMessage = encounter.Failed ? failures.GetValueOrDefault(encounter.Area) : null,
             };
         }).ToArray();
         var caught = run.Players.SelectMany(p => p.Pokemon)
             .Where(p => !p.Imported && !p.State.IsEgg && p.State.MetArea != 255)
-            .Select(p => p.State.MetArea).Concat(run.Encounters.Where(encounter => encounter.Failed).Select(encounter => encounter.Area))
+            .Select(p => p.State.MetArea).Concat(run.Encounters.Where(encounter => encounter.Failed && encounter.Area < 255).Select(encounter => encounter.Area))
             .Distinct().Order().ToArray();
         return new ClientRunView(run.Name, run.Phase, run.Id, players, StatusPresenter.Lines(run, p => p.Connection).ToArray(),
             run.History.TakeLast(50).ToArray(), links, caught, run.AdditionalRules.ToArray(), run.PendingEnd, run.DisplayTrade, run.TradeAvailable);

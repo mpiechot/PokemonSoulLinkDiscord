@@ -2,8 +2,8 @@ namespace SoulLink;
 
 public sealed record RawPokemon(string Hex, Placement Container, int Slot, int? Box = null, int? LiveHp = null);
 public sealed record RawBattleTrace(int PartySlot, int? OpponentSpecies, int? Move, string? TrainerHex, bool FinishingBlow = false);
-public sealed record RawBattleStatus(long Started, string? TrainerHex, BattleCombatant[] Combatants, bool CatchEncounter = false);
-public sealed record RawWildBattle(int MapGroup, int MapNumber, long Started, long Ended, int Outcome, int? Species = null);
+public sealed record RawBattleStatus(long Started, string? TrainerHex, BattleCombatant[] Combatants, bool CatchEncounter = false, string? OpponentHex = null);
+public sealed record RawWildBattle(int MapGroup, int MapNumber, long Started, long Ended, int Outcome, int? Species = null, string? OpponentHex = null);
 
 public sealed record BridgeFrame
 {
@@ -14,6 +14,7 @@ public sealed record BridgeFrame
     public string LayoutId { get; init; } = "";
     public string Epoch { get; init; } = "";
     public long Frame { get; init; }
+    public long? EmulatorFrame { get; init; }
     public long PlaySeconds { get; init; }
     public uint? TrainerId { get; init; }
     public int? Money { get; init; }

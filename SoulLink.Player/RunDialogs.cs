@@ -238,5 +238,6 @@ internal static class RunDialogs
 
     public static bool IsActionError(Exception error) =>
         error is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException or
-            Microsoft.AspNetCore.SignalR.HubException or OperationCanceledException;
+            Microsoft.AspNetCore.SignalR.HubException or System.Net.WebSockets.WebSocketException or
+            System.Net.Sockets.SocketException or OperationCanceledException;
 }

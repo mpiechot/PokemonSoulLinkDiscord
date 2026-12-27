@@ -87,7 +87,7 @@ internal sealed class ItemBridge
         var packets = players.Take(11).Where(player => player.Pose.IsValid()).Select(player =>
         {
             var pose = player.Pose;
-            string packet = FormattableString.Invariant($"{player.PlayerId:N}:{pose.MapGroup}:{pose.MapNumber}:{pose.X}:{pose.Y}:{pose.OffsetX}:{pose.OffsetY}:{pose.Graphics}:{pose.Image}:{pose.Flip}:{pose.Elevation}:{pose.Priority}:{pose.Subsprite}:{pose.SurfImage}:{pose.SurfOffsetY}:{pose.SurfFlip}");
+            string packet = FormattableString.Invariant($"{player.PlayerId:N}{(pose.Busy ? "!" : "")}:{pose.MapGroup}:{pose.MapNumber}:{pose.X}:{pose.Y}:{pose.OffsetX}:{pose.OffsetY}:{pose.Graphics}:{pose.Image}:{pose.Flip}:{pose.Elevation}:{pose.Priority}:{pose.Subsprite}:{pose.SurfImage}:{pose.SurfOffsetY}:{pose.SurfFlip}");
             int index = Array.FindIndex(roster, entry => entry.Id == player.PlayerId);
             if (index < 0) return packet;
             var appearance = roster[index];

@@ -173,6 +173,9 @@ internal static class DockSmokeTest
                 readCore():write32(0x02024B00, 9)
                 readCore():write8(0x02024B02, 6)
                 readCore():write32(0x02024B04, 17)
+                readCore():write8(0x030045DF, 2) -- Enemy party data is present.
+                readCore():write16(0x030045E8, 280) -- Checksum for a synthetic record with PID and OT zero.
+                readCore():write16(0x030045EC, 280) -- The species in the growth substructure.
             end
             local function escape()
                 readCore():write32(0x02024D24, 0x00040000)
@@ -680,7 +683,10 @@ internal static class DockSmokeTest
         var snapshot = new HostLinkEditor("revision", [new(Guid.NewGuid(), "Mitspieler", []),
             new(player, "Spieler", [new(first, 1, "", 5, 16, Placement.Party),
             new(second, 4, "", 5, 17, Placement.Party), new(third, 7, "", null, 17, Placement.Box)])],
-            [new(16, false, new() { [player] = first }), new(17, false, new() { [player] = second })]);
+            [new(13, true, []), new(16, false, new() { [player] = first }), new(17, false, new() { [player] = second })])
+        {
+            SupportsLinkCorrections = true,
+        };
         using var editor = new LinkEditorForm("Rubin", snapshot, _ => Task.CompletedTask, player);
         var grid = Descendants(editor).OfType<DataGridView>().Single();
         if (grid.Columns[1].HeaderText != "Spieler" || grid.Columns[2].HeaderText != "Mitspieler" ||
@@ -694,6 +700,33 @@ internal static class DockSmokeTest
         var saved = editor.Changes().Links!;
         if (saved.Any(row => row.Area == 17) || saved.Single(row => row.Area == Encounter.StarterArea).Members[player] != third)
             throw new InvalidOperationException("The link editor did not produce the edited memberships.");
+        if (!editor.MoveLink(16, 13) || !editor.DeleteLink(16) || !editor.DeleteLink(17))
+            throw new InvalidOperationException("The link editor did not move a whole link or clear a route.");
+        var changes = editor.Changes();
+        if (!changes.Corrections!.SequenceEqual(new HostLinkCorrection[] { new(13, null), new(16, 13), new(17, null) }) ||
+            changes.Links!.Single(row => row.Area == 13).Members[player] != second)
+            throw new InvalidOperationException("Whole-link corrections did not preserve the source rows and memberships.");
+
+        var oldId = Guid.NewGuid();
+        var full = snapshot with
+        {
+            SupportsFullEditing = true,
+            Links = [new(16, true, new() { [player] = first }) { Id = oldId, Dead = true }],
+        };
+        using var fullEditor = new LinkEditorForm("Rubin", full, _ => Task.CompletedTask, player);
+        var fullGrid = Descendants(fullEditor).OfType<DataGridView>().Single();
+        fullGrid.CurrentCell = fullGrid.Rows.Cast<DataGridViewRow>().Single(row => Equals(row.Cells[0].Value, "Route 101 (tot)")).Cells[0];
+        if (!Descendants(fullEditor).OfType<Button>().Single(button => button.Text == "Wiederbeleben").Enabled ||
+            !fullEditor.ReviveLink(16) || !fullEditor.RenameLink(16, "Neue Chance"))
+            throw new InvalidOperationException("A dead link must expose recovery and renaming in the full editor.");
+        int custom = fullEditor.CreateLink("Freies Paar");
+        if (!fullEditor.MovePokemon(player, first, 16, custom)) throw new InvalidOperationException("The recovered member could not be moved.");
+        var drafts = fullEditor.Changes().Drafts!;
+        var restored = drafts.Single(row => row.Id == oldId);
+        var created = drafts.Single(row => row.Id is null);
+        if (restored.Name != "Neue Chance" || !restored.Revive || restored.Members.Count != 0 ||
+            created.Area is not null || created.Name != "Freies Paar" || created.Members[player] != first)
+            throw new InvalidOperationException("The full host editor did not serialize revival, custom names and free membership changes.");
     }
 
     internal static void VerifyFirstHostConnection(string home)
@@ -1462,8 +1495,9 @@ internal static class DockSmokeTest
     private static void VerifyGameMenu(CompanionForm player, string home)
     {
         var actions = player.GameMenuItems.OfType<ToolStripMenuItem>().ToArray();
-        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Auto-Save laden", "Karte", "PokéWiki", "Tastenbelegung …", "Sonderbonbons verwenden …"];
-        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions.Take(3).Any(action => action.Enabled) || actions[^1].Enabled ||
+        string[] labels = ["Schnellspeichern (Slot 1)", "Schnellladen (Slot 1)", "Auto-Save laden", "Karte", "PokéWiki", "Tastenbelegung …",
+            "Sonderbonbons verwenden …", "Schnellaktionen …"];
+        if (!actions.Select(action => action.Text).SequenceEqual(labels) || actions.Take(3).Any(action => action.Enabled) || actions[6].Enabled ||
             Descendants(player).OfType<Button>().Any(button => button.Text is "Karte" or "PokéWiki"))
             throw new InvalidOperationException("Game must offer the actions directly and gate emulator actions until the game is ready.");
         using var quantity = new RareCandyForm(3);
@@ -1478,7 +1512,47 @@ internal static class DockSmokeTest
         map.Close();
         Application.DoEvents();
         if (!map.IsDisposed || player.IsDisposed) throw new InvalidOperationException("Closing the idle map must keep the player open.");
+        VerifyQuickActions(player, actions[^1], home);
         VerifyPokeWiki(player, actions[4], home);
+    }
+
+    private static void VerifyQuickActions(CompanionForm player, ToolStripMenuItem launch, string home)
+    {
+        if (launch.ShortcutKeyDisplayString != "Strg+K") throw new InvalidOperationException("The menu must advertise Ctrl+K.");
+        Exception? failure = null;
+        player.BeginInvoke(() =>
+        {
+            var palette = Application.OpenForms.OfType<QuickActionsForm>().Single();
+            try
+            {
+                var search = Descendants(palette).OfType<TextBox>().Single();
+                var results = Descendants(palette).OfType<ListBox>().Single();
+                search.Text = "autosave";
+                if (results.Items.Count != 1 || results.Items[0] is not QuickActionOption { Id: QuickAction.Autosave, Enabled: false })
+                    throw new InvalidOperationException("The palette must find Auto-Save and disable it while the game is idle.");
+                search.Text = "pokewiki";
+                var run = Descendants(palette).OfType<Button>().Single(button => button.Text == "Ausführen");
+                if (!run.Enabled || results.SelectedItem is not QuickActionOption { Id: QuickAction.Wiki })
+                    throw new InvalidOperationException("Search must select enabled matches and ignore German accents.");
+                palette.DialogResult = DialogResult.Cancel;
+            }
+            catch (Exception error) { failure = error; }
+            finally { palette.Close(); }
+        });
+        launch.PerformClick();
+        if (failure is not null) throw failure;
+
+        string path = Path.Combine(home, "shortcut-probe.json");
+        var settings = new PlayerShortcuts(path);
+        settings.Save(new() { [QuickAction.Wiki] = Keys.Control | Keys.F7 });
+        if (new PlayerShortcuts(path).Bindings.GetValueOrDefault(QuickAction.Wiki) != (Keys.Control | Keys.F7))
+            throw new InvalidOperationException("A custom shortcut must survive reopening the player.");
+        try
+        {
+            settings.Save(new() { [QuickAction.Map] = PlayerShortcuts.SearchKey });
+            throw new InvalidOperationException("Ctrl+K must remain reserved for the palette.");
+        }
+        catch (InvalidDataException) { }
     }
 
     private static void VerifyMenuSelectionColor(CompanionForm player, ToolStripMenuItem item)

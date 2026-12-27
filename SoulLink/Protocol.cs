@@ -39,13 +39,17 @@ public sealed record BattleCombatant(int Position, int Species, int Hp, int MaxH
 
 public sealed record BattleStatus(string Key, string? Trainer, BattleCombatant[] Combatants, bool CatchEncounter = false, bool HideOpponent = false)
 {
+    public int? EncounterSpecies { get; init; }
+
     public BattleStatus ForSpectator() => !this.HideOpponent ? this : this with
     {
+        EncounterSpecies = null,
         Combatants = this.Combatants.Select(mon => (mon.Position & 1) == 0 ? mon : mon with { Species = 0, Personality = 0, Level = null }).ToArray(),
     };
 
     public bool IsValid() => this.Key is { Length: > 0 and <= 100 } &&
         (this.Trainer is null || this.Trainer.Length <= 12 && !this.Trainer.Any(char.IsControl)) &&
+        (this.EncounterSpecies is null || this.CatchEncounter && SpeciesCatalog.IsValid(this.EncounterSpecies.Value)) &&
         this.Combatants is { Length: > 0 and <= 4 } &&
         this.Combatants.All(mon => mon is not null && mon.IsValid()) &&
         this.Combatants.DistinctBy(mon => mon.Position).Count() == this.Combatants.Length;
@@ -63,7 +67,7 @@ public sealed record BattleStatus(string Key, string? Trainer, BattleCombatant[]
     }
 }
 
-public sealed record WildBattleResult(int Area, long Started, long Ended, int Outcome, int? Species = null);
+public sealed record WildBattleResult(int Area, long Started, long Ended, int Outcome, int? Species = null, bool OpponentVerified = false);
 public sealed record PendingRunEnd(Guid Id, Guid PlayerId);
 public sealed record PendingDeath(Guid PokemonId, int Species, BattleTrace? Battle, Guid IncidentId = default, DateTimeOffset? At = null);
 public sealed record PokemonStats(int Hp, int Attack, int Defense, int Speed, int SpecialAttack, int SpecialDefense);
@@ -123,7 +127,10 @@ public sealed record Registration(Guid RunId, Guid PlayerId, Guid ClientId);
 public sealed record Hello(Guid ClientId, int Version = Protocol.Version);
 public sealed record SessionInfo(Guid SessionId, Guid RunId, Guid PlayerId, long NextSequence);
 public sealed record Observation(Guid EventId, Guid SessionId, long Sequence, bool Baseline, GameSnapshot Snapshot);
-public sealed record ObservationResult(bool Accepted, string State, string Message, long NextSequence);
+public sealed record ObservationResult(bool Accepted, string State, string Message, long NextSequence)
+{
+    public const string Throttled = "Throttled";
+}
 
 public sealed class AutomationRun
 {
@@ -143,6 +150,8 @@ public sealed class AutomationRun
     public byte ArenaProgress => this.Players.Count == 0 ? (byte)0 :
         this.Players.Aggregate(byte.MaxValue, (shared, player) => (byte)(shared & player.ArenaProgress));
     public List<Encounter> Encounters { get; set; } = [];
+    // Manual links use slots above StarterArea so they never compete with a geographic encounter.
+    public int LastManualLinkSlot { get; set; } = Encounter.StarterArea;
     public List<AutomationEvent> History { get; set; } = [];
     public List<string> AdditionalRules { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -208,9 +217,13 @@ public sealed class Encounter
 
     public Guid Id { get; set; } = Guid.NewGuid();
     public int Area { get; set; }
+    public string? CustomName { get; set; }
     public int MapGroup { get; set; }
     public int MapNumber { get; set; }
-    public string Name => this.Area == StarterArea ? "Starter" : AreaCatalog.Name(this.Area);
+    public string Name => this.CustomName ?? (this.Area > StarterArea ? "Freier Link" :
+        this.Area == StarterArea ? "Starter" : AreaCatalog.Name(this.Area));
+
+    public string DisplayName(string? edition) => this.CustomName ?? (this.Area > StarterArea ? "Freier Link" : GameProfiles.AreaName(edition, this.Area));
     public Guid? GroupId { get; set; }
     public bool Dead { get; set; }
     public bool Failed { get; set; }
@@ -222,7 +235,7 @@ public sealed record AutomationEvent(Guid Id, DateTimeOffset At, string Kind, st
     EventDetails? Details = null);
 public sealed record EventPokemon(string Player, int Species, bool Shiny = false);
 public sealed record EventDetails(EventPokemon? Pokemon = null, EventPokemon[]? Members = null, CatchCheck? CatchCheck = null,
-    bool? AreaAvailable = null, BattleTrace? Battle = null, string? Reason = null, bool? HasLink = null);
+    bool? AreaAvailable = null, BattleTrace? Battle = null, string? Reason = null, bool? HasLink = null, WildBattleResult? WildEncounter = null);
 public sealed record Notification(Guid Id, Guid RunId, ulong ChannelId, string Message);
 
 public sealed record CreateRun(string Guild, string Name, ulong Channel = 0, DeathRule DeathRule = DeathRule.ConfirmFaint,
@@ -277,9 +290,33 @@ public sealed record HostPlayer(Guid Id, string Name, string Connection, string 
 public sealed record HostStarterPlayer(Guid Id, string Name, HostStarterPokemon[] Pokemon);
 public sealed record HostStarterPokemon(Guid Id, int Species, string Nickname, int? Level);
 public sealed record StarterLinkRequest(Dictionary<Guid, Guid>? Members);
-public sealed record HostLinkEditor(string Revision, HostLinkPlayer[] Players, HostLinkRow[] Links);
+public sealed record HostLinkEditor(string Revision, HostLinkPlayer[] Players, HostLinkRow[] Links)
+{
+    public bool SupportsLinkCorrections { get; init; }
+    public bool SupportsFullEditing { get; init; }
+}
 public sealed record HostLinkPlayer(Guid Id, string Name, HostLinkPokemon[] Pokemon);
-public sealed record HostLinkPokemon(Guid Id, int Species, string Nickname, int? Level, int MetArea, Placement Container);
-public sealed record HostLinkRow(int Area, bool Locked, Dictionary<Guid, Guid> Members);
+public sealed record HostLinkPokemon(Guid Id, int Species, string Nickname, int? Level, int MetArea, Placement Container)
+{
+    public bool Assignable { get; init; } = true;
+    public bool Dead { get; init; }
+    public bool IsEgg { get; init; }
+}
+public sealed record HostLinkRow(int Area, bool Locked, Dictionary<Guid, Guid> Members)
+{
+    public Guid Id { get; init; }
+    public string? Name { get; init; }
+    public bool Dead { get; init; }
+    public bool Failed { get; init; }
+}
 public sealed record HostLinkEdit(int Area, Dictionary<Guid, Guid> Members);
-public sealed record EditLinksRequest(string Revision, HostLinkEdit[]? Links);
+public sealed record HostLinkCorrection(int Area, int? Destination);
+public sealed record HostLinkDraft(Guid? Id, int? Area, string? Name, Dictionary<Guid, Guid> Members, bool Revive = false)
+{
+    public const int NameLimit = 64;
+}
+public sealed record EditLinksRequest(string Revision, HostLinkEdit[]? Links)
+{
+    public HostLinkCorrection[]? Corrections { get; init; }
+    public HostLinkDraft[]? Drafts { get; init; }
+}

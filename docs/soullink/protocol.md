@@ -14,7 +14,7 @@ The desktop player enables this optional channel on its own emulator launch. A l
 
 ### Overworld avatars on the local bridge
 
-The owned emulator sends small `type: overworld` frames with the current bridge session, epoch and a nullable pose. The client returns an authenticated `AVATARS` line containing up to eleven nearby players. The bridge checks the local session and epoch before processing the line. Poses carry numeric map, pixel, animation and depth information. Each emulator reads the sprite graphics from its local cartridge.
+The owned emulator sends small `type: overworld` frames with the current bridge session, epoch and a nullable pose. The client returns an authenticated `AVATARS` line containing up to eleven nearby players. The bridge checks the local session and epoch before processing the line. Poses carry numeric map, pixel, animation and depth information. If the field sprite is temporarily unavailable on the same map and tile, the bridge can send its last verified pose with `busy: true`. The local `AVATARS` record marks that state with `!` after the player ID, and the receiving emulator draws a menu icon in the name label's position. Each emulator reads the sprite graphics from its local cartridge.
 
 The client adds each partner's color and truncated name from the authenticated run view to the local `AVATARS` line. Their optional suffix is a six-digit RGB color and a hex-encoded label of at most twelve glyphs. The Lua bridge also accepts pose-only lines.
 
@@ -31,7 +31,7 @@ Allowlisted methods:
 | Method | Contract |
 | --- | --- |
 | `Hello(Hello)` | Checks client ID and version; returns new session ID and next persistent sequence. Supersedes any old session for that player. |
-| `Observe(Observation)` | Event ID, session ID, sequence, baseline marker and validated complete game snapshot. Returns accepted/state/message/next sequence. |
+| `Observe(Observation)` | Event ID, session ID, sequence, baseline marker and validated complete game snapshot. Returns accepted/state/message/next sequence. `Throttled` leaves the session and sequence available for a retry. |
 | `ExchangeOverworld(pose)` | Updates the current session's transient pose and returns other live participants on its map. A null pose removes the sender's avatar. |
 | `UpdateAppearance(marker, color)` | Updates the authenticated player's map icon and optional 24-bit RGB color. Null selects the automatic color. |
 | `UpdatePlayerProfile(name, marker, color)` | Updates the authenticated player's display name, icon and color together. Names are unique within the run, ignoring case. Returns null on success or a validation message. |
@@ -49,6 +49,8 @@ The authenticated registration, never a payload's player or run ID, determines o
 `Connecting → Synchronizing → Ready`, or `OutOfSync`. Liveness reports Stale after 15 seconds and Offline after 45 seconds. Sessions are in memory; persistent inventories, sequences and receipts survive restart.
 
 Every server/client reconnect requires a full baseline. A sequence gap triggers an automatic reconnect. A full snapshot from the same trainer updates the visible inventory and preserves tracked identities, deaths and links. A continuous game can report newly observed catches on reconnect. Following a detected rewind, reset or explicit rebaseline, the new inventory is imported without inferring past catches or reviving members. A different trainer ID is rejected until the correct save returns or the host approves a switch.
+
+The Ruby bridge samples the wild Pokémon from the enemy party at battle start. The Windows client validates the original record's checksum before marking its species verified. A failed wild battle can consume the first encounter only with a verified opponent that passes the evolution-family rule. Failed encounter events retain the verified species, the outcome and the battle frames. Legacy or incomplete opponent records leave the location open after an escape or defeat.
 
 The optional `wildBattles` list carries up to sixteen completed wild battles from the current emulator epoch, including the map and observed start/end frames. The server consumes the first completed result per player and area after the run begins. A confirmed catch leaves link creation to inventory tracking. A missed catch marks the encounter failed and marks any existing members dead. Baselines after a timeline change or a paused run discard older battle results.
 
