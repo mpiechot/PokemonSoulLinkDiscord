@@ -14,7 +14,7 @@ The desktop player enables this optional channel on its own emulator launch. A l
 
 ### Overworld avatars on the local bridge
 
-The owned emulator sends small `type: overworld` frames with the current bridge session, epoch and a nullable pose. The client returns an authenticated `AVATARS` line containing up to eleven nearby players. The bridge checks the local session and epoch before processing the line. Poses carry numeric map, pixel, animation and depth information. Each emulator reads the sprite graphics from its local cartridge.
+The owned emulator sends small `type: overworld` frames with the current bridge session, epoch and a nullable pose. The client returns an authenticated `AVATARS` line containing up to eleven nearby players. The bridge checks the local session and epoch before processing the line. Poses carry numeric map, pixel, animation and depth information. If the field sprite is temporarily unavailable on the same map and tile, the bridge can send its last verified pose with `busy: true`. The local `AVATARS` record marks that state with `!` after the player ID, and the receiving emulator draws a menu icon in the name label's position. Each emulator reads the sprite graphics from its local cartridge.
 
 The client adds each partner's color and truncated name from the authenticated run view to the local `AVATARS` line. Their optional suffix is a six-digit RGB color and a hex-encoded label of at most twelve glyphs. The Lua bridge also accepts pose-only lines.
 

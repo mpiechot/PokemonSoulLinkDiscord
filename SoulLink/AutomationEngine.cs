@@ -80,6 +80,8 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
         if (editor.Revision != request.Revision)
             throw new InvalidOperationException("Die Links haben sich geändert. Öffne das Menü erneut, bevor du speicherst.");
 
+        if (request.Drafts is { } drafts) return this.ApplyLinkDrafts(tx, run, drafts);
+
         var edits = request.Links ?? throw new InvalidDataException("Keine Link-Daten erhalten.");
         var corrections = request.Corrections ?? [];
         var existing = run.Encounters.ToDictionary(link => link.Area);
@@ -166,17 +168,31 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
         var editable = run.Players.SelectMany(player => player.Pokemon).Where(CanEditLinkMember).Select(pokemon => pokemon.Id).ToHashSet();
         var assigned = run.Encounters.SelectMany(link => link.Members.Values).ToHashSet();
         var players = run.Players.Select(player => new HostLinkPlayer(player.Id, player.Name, player.Pokemon
-            .Where(mon => editable.Contains(mon.Id) || assigned.Contains(mon.Id))
+            .Where(mon => mon.Present && !mon.State.IsEgg || assigned.Contains(mon.Id))
             .Select(mon => new HostLinkPokemon(mon.Id, mon.State.Species, mon.State.Nickname, mon.State.Level, mon.State.MetArea, mon.State.Container)
             {
                 Assignable = editable.Contains(mon.Id),
+                Dead = mon.Dead,
+                IsEgg = mon.State.IsEgg,
             })
             .ToArray())).ToArray();
         var links = run.Encounters.OrderBy(link => link.Area == Encounter.StarterArea ? -1 : link.Area)
-            .Select(link => new HostLinkRow(link.Area, link.Dead || link.Failed || link.Members.Values.Any(id => !editable.Contains(id)),
-                link.Members.OrderBy(pair => pair.Key).ToDictionary())).ToArray();
-        string revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Protocol.Serialize(new { run.Phase, Links = links }))));
-        return new HostLinkEditor(revision, players, links) { SupportsLinkCorrections = true };
+            .Select(link => new HostLinkRow(link.Area,
+                link.Area > Encounter.StarterArea || link.Dead || link.Failed || link.Members.Values.Any(id => !editable.Contains(id)),
+                link.Members.OrderBy(pair => pair.Key).ToDictionary())
+            {
+                Id = link.Id,
+                Name = link.CustomName,
+                Dead = link.Dead,
+                Failed = link.Failed,
+            }).ToArray();
+        var roster = players.Select(player => new
+        {
+            player.Id,
+            Pokemon = player.Pokemon.OrderBy(mon => mon.Id).Select(mon => new { mon.Id, mon.Dead, mon.IsEgg, mon.Assignable }),
+        });
+        string revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Protocol.Serialize(new { run.Phase, Links = links, Roster = roster }))));
+        return new HostLinkEditor(revision, players, links) { SupportsLinkCorrections = true, SupportsFullEditing = true };
     }
 
     private static bool CanEditLinkMember(TrackedPokemon pokemon) => pokemon.Present && !pokemon.Dead && !pokemon.State.IsEgg;
@@ -743,11 +759,7 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
             foreach (var member in encounter.Members)
             {
                 var pokemon = run.Players.Single(p => p.Id == member.Key).Pokemon.Single(p => p.Id == member.Value);
-                pokemon.Dead = dead;
-                pokemon.ZeroHpSamples = 0;
-                pokemon.PendingDeath = null;
-                pokemon.FaintBattle = null;
-                pokemon.FaintDismissed = true;
+                SetLinkMemberDeath(pokemon, dead);
             }
             this.Event(tx, run, dead ? "death-confirmed" : "death-undone",
                 $"{run.Name}: {encounter.Name} — link death {(dead ? "confirmed" : "undone")} by administrator. Game memory is unchanged.");
@@ -878,7 +890,7 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
         if (IsLiveLink(encounter)) run.PendingEnd = null;
         var members = DescribeLink(run, encounter).ToArray();
         string memberList = string.Join(" · ", members.Select(m => $"{m.Player}: {RubyNames.Pokemon(m.Species)}"));
-        this.Event(tx, run, "linked", $"{GameProfiles.AreaName(run.Edition, encounter.Area)} · {memberList}.", area: encounter.Area,
+        this.Event(tx, run, "linked", $"{encounter.DisplayName(run.Edition)} · {memberList}.", area: encounter.Area,
             details: new EventDetails(Members: members));
     }
 

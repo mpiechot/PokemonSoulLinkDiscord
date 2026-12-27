@@ -20,7 +20,7 @@ public sealed partial class AutomationEngine
         run.Trade = new PokemonTrade
         {
             EncounterId = encounter.Id,
-            Link = GameProfiles.AreaName(run.Edition, encounter.Area),
+            Link = encounter.DisplayName(run.Edition),
             Expires = this.clock.GetUtcNow().AddMinutes(2),
             From = from,
             To = to,
