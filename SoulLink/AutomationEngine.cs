@@ -81,7 +81,21 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
             throw new InvalidOperationException("Die Links haben sich geändert. Öffne das Menü erneut, bevor du speicherst.");
 
         var edits = request.Links ?? throw new InvalidDataException("Keine Link-Daten erhalten.");
-        var locked = editor.Links.Where(row => row.Locked).ToArray();
+        var corrections = request.Corrections ?? [];
+        var existing = run.Encounters.ToDictionary(link => link.Area);
+        if (corrections.Length > existing.Count || corrections.Any(row => row is null || !existing.ContainsKey(row.Area) ||
+            row.Destination is < 0 or > Encounter.StarterArea || row.Destination == row.Area) ||
+            corrections.Select(row => row.Area).Distinct().Count() != corrections.Length)
+            throw new InvalidDataException("Link-Korrekturen enthalten einen ungültigen oder doppelten Fangort.");
+
+        var destinations = corrections.ToDictionary(row => row.Area, row => row.Destination);
+        var projected = editor.Links.Select(row => destinations.TryGetValue(row.Area, out int? destination)
+            ? destination is int area ? row with { Area = area } : null
+            : row).OfType<HostLinkRow>().ToArray();
+        if (projected.Select(row => row.Area).Distinct().Count() != projected.Length)
+            throw new InvalidDataException("Am Ziel befindet sich bereits ein Link.");
+
+        var locked = projected.Where(row => row.Locked).ToArray();
         var lockedAreas = locked.Select(row => row.Area).ToHashSet();
         if (edits.Length > Encounter.StarterArea + 1 || edits.Any(row => row is null || row.Members is null ||
             row.Area is < 0 or > Encounter.StarterArea || lockedAreas.Contains(row.Area)) ||
@@ -89,8 +103,8 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
             throw new InvalidDataException("Link-Daten enthalten einen ungültigen, geschützten oder doppelten Fangort.");
 
         var protectedPokemon = locked.SelectMany(row => row.Members.Values).ToHashSet();
-        var eligible = editor.Players.ToDictionary(player => player.Id, player => player.Pokemon
-            .Where(mon => !protectedPokemon.Contains(mon.Id)).Select(mon => mon.Id).ToHashSet());
+        var eligible = run.Players.ToDictionary(player => player.Id, player => player.Pokemon
+            .Where(mon => CanEditLinkMember(mon) && !protectedPokemon.Contains(mon.Id)).Select(mon => mon.Id).ToHashSet());
         var assigned = new HashSet<Guid>();
         foreach (var pair in edits.SelectMany(row => row.Members))
         {
@@ -99,7 +113,28 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
         }
 
         var desired = edits.Where(row => row.Members.Count > 0).ToDictionary(row => row.Area);
-        bool changed = run.Encounters.RemoveAll(link => !lockedAreas.Contains(link.Area) && !desired.ContainsKey(link.Area)) > 0;
+        var cleared = destinations.Keys.ToHashSet();
+        foreach (var correction in corrections)
+        {
+            var link = existing[correction.Area];
+            if (correction.Destination is not int destination)
+            {
+                run.Encounters.Remove(link);
+                continue;
+            }
+
+            link.Area = destination;
+            link.MapGroup = link.MapNumber = 0;
+        }
+
+        foreach (var link in run.Encounters.Where(link => !lockedAreas.Contains(link.Area) && !desired.ContainsKey(link.Area)).ToArray())
+        {
+            run.Encounters.Remove(link);
+            cleared.Add(link.Area);
+        }
+
+        foreach (var player in run.Players) player.FirstWildAreas.ExceptWith(cleared);
+        bool changed = cleared.Count > 0;
         foreach (var row in desired.Values)
         {
             var encounter = run.Encounters.SingleOrDefault(link => link.Area == row.Area);
@@ -128,19 +163,23 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
         if (run.Phase is not (RunPhase.Active or RunPhase.Paused))
             throw new InvalidOperationException("Link-Zuordnungen sind in aktiven und pausierten Runs bearbeitbar.");
 
-        var editable = run.Players.SelectMany(player => player.Pokemon)
-            .Where(pokemon => pokemon.Present && !pokemon.Dead && !pokemon.State.IsEgg).Select(pokemon => pokemon.Id).ToHashSet();
+        var editable = run.Players.SelectMany(player => player.Pokemon).Where(CanEditLinkMember).Select(pokemon => pokemon.Id).ToHashSet();
         var assigned = run.Encounters.SelectMany(link => link.Members.Values).ToHashSet();
         var players = run.Players.Select(player => new HostLinkPlayer(player.Id, player.Name, player.Pokemon
             .Where(mon => editable.Contains(mon.Id) || assigned.Contains(mon.Id))
-            .Select(mon => new HostLinkPokemon(mon.Id, mon.State.Species, mon.State.Nickname, mon.State.Level, mon.State.MetArea, mon.State.Container))
+            .Select(mon => new HostLinkPokemon(mon.Id, mon.State.Species, mon.State.Nickname, mon.State.Level, mon.State.MetArea, mon.State.Container)
+            {
+                Assignable = editable.Contains(mon.Id),
+            })
             .ToArray())).ToArray();
         var links = run.Encounters.OrderBy(link => link.Area == Encounter.StarterArea ? -1 : link.Area)
             .Select(link => new HostLinkRow(link.Area, link.Dead || link.Failed || link.Members.Values.Any(id => !editable.Contains(id)),
                 link.Members.OrderBy(pair => pair.Key).ToDictionary())).ToArray();
         string revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Protocol.Serialize(new { run.Phase, Links = links }))));
-        return new HostLinkEditor(revision, players, links);
+        return new HostLinkEditor(revision, players, links) { SupportsLinkCorrections = true };
     }
+
+    private static bool CanEditLinkMember(TrackedPokemon pokemon) => pokemon.Present && !pokemon.Dead && !pokemon.State.IsEgg;
 
     public HostStarterPlayer[] GroupStarterCandidates(Guid groupId, Guid runId) => store.Execute(tx =>
         StarterCandidates(RequireGroupRun(tx, groupId, runId)));
@@ -751,6 +790,8 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
             var live = player.LastSnapshot?.Battle;
             int? species = battle.Species ?? (live?.Key == $"{snapshot.Epoch}:{battle.Started}"
                 ? live.Combatants.FirstOrDefault(mon => (mon.Position & 1) != 0)?.Species : null);
+            // Without the opponent we cannot tell whether the family rule allowed this attempt.
+            if (species is null && battle.Outcome != 7) continue;
             if (species is int foe && EncounterCatchChecks.FamilyProblem(CatchCheckRules.Check(run, foe, Guid.Empty)) is not null) continue;
             if (!player.FirstWildAreas.Add(battle.Area) || battle.Outcome == 7) continue;
 

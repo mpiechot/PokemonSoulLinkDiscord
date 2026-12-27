@@ -680,7 +680,10 @@ internal static class DockSmokeTest
         var snapshot = new HostLinkEditor("revision", [new(Guid.NewGuid(), "Mitspieler", []),
             new(player, "Spieler", [new(first, 1, "", 5, 16, Placement.Party),
             new(second, 4, "", 5, 17, Placement.Party), new(third, 7, "", null, 17, Placement.Box)])],
-            [new(16, false, new() { [player] = first }), new(17, false, new() { [player] = second })]);
+            [new(13, true, []), new(16, false, new() { [player] = first }), new(17, false, new() { [player] = second })])
+        {
+            SupportsLinkCorrections = true,
+        };
         using var editor = new LinkEditorForm("Rubin", snapshot, _ => Task.CompletedTask, player);
         var grid = Descendants(editor).OfType<DataGridView>().Single();
         if (grid.Columns[1].HeaderText != "Spieler" || grid.Columns[2].HeaderText != "Mitspieler" ||
@@ -694,6 +697,12 @@ internal static class DockSmokeTest
         var saved = editor.Changes().Links!;
         if (saved.Any(row => row.Area == 17) || saved.Single(row => row.Area == Encounter.StarterArea).Members[player] != third)
             throw new InvalidOperationException("The link editor did not produce the edited memberships.");
+        if (!editor.MoveLink(16, 13) || !editor.DeleteLink(16) || !editor.DeleteLink(17))
+            throw new InvalidOperationException("The link editor did not move a whole link or clear a route.");
+        var changes = editor.Changes();
+        if (!changes.Corrections!.SequenceEqual(new HostLinkCorrection[] { new(13, null), new(16, 13), new(17, null) }) ||
+            changes.Links!.Single(row => row.Area == 13).Members[player] != second)
+            throw new InvalidOperationException("Whole-link corrections did not preserve the source rows and memberships.");
     }
 
     internal static void VerifyFirstHostConnection(string home)
