@@ -25,7 +25,7 @@ public static class EncounterCatchChecks
             .Select(mon => mon.Species).Distinct().Select(species =>
             {
                 if (locationProblem is not null) return new EncounterCatchVerdict(species, false, locationProblem);
-                string? reason = FamilyProblem(CatchCheckRules.Check(run, species, Guid.Empty));
+                string? reason = FamilyProblem(CatchCheckRules.Check(run, battle.EncounterSpecies ?? species, Guid.Empty));
                 return new EncounterCatchVerdict(species, reason is null, reason);
             }).ToArray();
     }

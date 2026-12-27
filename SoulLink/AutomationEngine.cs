@@ -798,12 +798,11 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
         foreach (var battle in (snapshot.WildBattles ?? []).OrderBy(result => result.Ended))
         {
             if (battle.Ended <= previousFrame || battle.Started <= floor) continue;
-            // Older bridges only expose the species in the live battle snapshot.
+            // Older bridges expose transient combatants. Only a verified enemy-party result can forfeit a location.
+            if (battle.Outcome != 7 && !battle.OpponentVerified) continue;
             var live = player.LastSnapshot?.Battle;
             int? species = battle.Species ?? (live?.Key == $"{snapshot.Epoch}:{battle.Started}"
-                ? live.Combatants.FirstOrDefault(mon => (mon.Position & 1) != 0)?.Species : null);
-            // Without the opponent we cannot tell whether the family rule allowed this attempt.
-            if (species is null && battle.Outcome != 7) continue;
+                ? live.EncounterSpecies ?? live.Combatants.FirstOrDefault(mon => (mon.Position & 1) != 0)?.Species : null);
             if (species is int foe && EncounterCatchChecks.FamilyProblem(CatchCheckRules.Check(run, foe, Guid.Empty)) is not null) continue;
             if (!player.FirstWildAreas.Add(battle.Area) || battle.Outcome == 7) continue;
 
@@ -811,11 +810,13 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
             if (encounter is { Failed: true } or { Dead: true } or { GroupId: not null } ||
                 encounter?.Members.ContainsKey(player.Id) == true) continue;
             encounter ??= new Encounter { Area = battle.Area };
-            this.FailEncounter(tx, run, encounter, $"{player.Name}: Erstfang in {GameProfiles.AreaName(run.Edition, battle.Area)} verpasst.", player);
+            this.FailEncounter(tx, run, encounter, $"{player.Name}: Erstfang in {GameProfiles.AreaName(run.Edition, battle.Area)} verpasst (Gegner: {RubyNames.Pokemon(species!.Value)}).",
+                player, battle);
         }
     }
 
-    private void FailEncounter(AutomationStore.StoreTransaction tx, AutomationRun run, Encounter encounter, string description, AutomationPlayer? player = null)
+    private void FailEncounter(AutomationStore.StoreTransaction tx, AutomationRun run, Encounter encounter, string description,
+        AutomationPlayer? player = null, WildBattleResult? battle = null)
     {
         if (!run.Encounters.Contains(encounter)) run.Encounters.Add(encounter);
         encounter.Failed = encounter.Dead = true;
@@ -827,7 +828,7 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
             pokemon.FaintBattle = null;
         }
         this.Event(tx, run, "encounter-failed", description, player: player, area: encounter.Area,
-            details: new EventDetails(Members: DescribeLink(run, encounter).ToArray()));
+            details: new EventDetails(Members: DescribeLink(run, encounter).ToArray(), WildEncounter: battle));
     }
 
     private void Catch(AutomationStore.StoreTransaction tx, AutomationRun run, AutomationPlayer player, TrackedPokemon pokemon,
@@ -864,7 +865,8 @@ public sealed partial class AutomationEngine(AutomationStore store, TimeProvider
     }
 
     private static bool IsWildOpponent(BattleStatus? battle, int species) =>
-        battle is { CatchEncounter: true } && battle.Combatants.Any(mon => (mon.Position & 1) != 0 && mon.Species == species);
+        battle is { CatchEncounter: true } && (battle.EncounterSpecies is int original ? original == species :
+            battle.Combatants.Any(mon => (mon.Position & 1) != 0 && mon.Species == species));
 
     private static bool IsLiveLink(Encounter link) => link.GroupId.HasValue && !link.Dead && !link.Failed;
 

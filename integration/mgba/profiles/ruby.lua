@@ -2,7 +2,7 @@
 local reference = {
     title = "POKEMON RUBY", revisions = {[0] = true, [1] = true},
     id = "ruby-axvd-reference-v2",
-    party = 0x03004370, partyCount = 0x03004360,
+    party = 0x03004370, partyCount = 0x03004360, enemyParty = 0x030045CC,
     storage = 0x020300A0, save1 = 0x02025734, save2 = 0x02024EA4, main = 0x03001770,
     stats = 0x0820BBE8, trainers = 0x081FD478,
     mapHeader = 0x0202E828, avatar = 0x0202E858, objects = 0x030048B0,
@@ -225,17 +225,18 @@ return function(readCore, extensions)
                     local position = read8(addresses.sides + index)
                     local mon = addresses.mons + index * 88
                     local species, hp, maxHp = read16(mon), read16(mon + 0x28), read16(mon + 0x2C)
-                    if position < 4 and not seen[position] and species > 0 and species < 412 and maxHp > 0 and maxHp <= 999 and hp <= maxHp then
+                    local identityMatches = not wildBattle or (position & 1) == 0 or
+                        (read32(mon + 0x48) == wildBattle.personality and read32(mon + 0x54) == wildBattle.trainerId)
+                    if position < 4 and not seen[position] and identityMatches and species > 0 and species < 412 and maxHp > 0 and maxHp <= 999 and hp <= maxHp then
                         seen[position] = true
-                        if wildBattle and (position & 1) ~= 0 and not wildBattle.species then wildBattle.species = species end
                         local level = read8(mon + 0x2A)
                         combatants[#combatants + 1] = string.format('{"position":%d,"species":%d,"hp":%d,"maxHp":%d,"personality":%d,"level":%s}',
                             position, species, hp, maxHp, read32(mon + 0x48), level >= 1 and level <= 100 and tostring(level) or "null")
                     end
                 end
                 if #combatants > 0 then
-                    scene = string.format('{"started":%d,"trainerHex":%s,"catchEncounter":%s,"combatants":[%s]}',
-                        battleStarted, battleTrainer(profile), tostring(wildBattle ~= nil), table.concat(combatants, ","))
+                    scene = string.format('{"started":%d,"trainerHex":%s,"catchEncounter":%s,"opponentHex":%s,"combatants":[%s]}',
+                        battleStarted, battleTrainer(profile), tostring(wildBattle ~= nil), wildBattle and wildBattle.opponentHex or "null", table.concat(combatants, ","))
                 end
             end
         else
@@ -259,8 +260,8 @@ return function(readCore, extensions)
         local outcome = read8(profile.battle.outcome)
         if (read8(profile.main + 0x43D) & 2) == 0 then
             if wildBattle and wildBattle.record and frame > wildBattle.started and outcome >= 1 and outcome <= 10 then
-                wildResults[#wildResults + 1] = string.format('{"mapGroup":%d,"mapNumber":%d,"started":%d,"ended":%d,"outcome":%d,"species":%s}',
-                    wildBattle.group, wildBattle.number, wildBattle.started, frame, outcome, wildBattle.species or "null")
+                wildResults[#wildResults + 1] = string.format('{"mapGroup":%d,"mapNumber":%d,"started":%d,"ended":%d,"outcome":%d,"opponentHex":%s}',
+                    wildBattle.group, wildBattle.number, wildBattle.started, frame, outcome, wildBattle.opponentHex)
                 if #wildResults > 16 then table.remove(wildResults, 1) end
                 wildDirty = true
             end
@@ -273,7 +274,10 @@ return function(readCore, extensions)
         local flags = read32(profile.battle.flags)
         -- Normal and roaming wild battles only. Starter and tutorial battles have their own flags.
         if (flags & ~0x404) == 0 and hasBagBalls(profile) then
-            wildBattle = {group = read8(profile.save1 + 4), number = read8(profile.save1 + 5), started = frame, record = canStartWild}
+            -- The enemy party is initialized before inBattle. The battle combatants can still contain the last opponent.
+            local enemy = profile.enemyParty
+            wildBattle = {group = read8(profile.save1 + 4), number = read8(profile.save1 + 5), started = frame, record = canStartWild,
+                opponentHex = '"' .. hex(enemy, 80) .. '"', personality = read32(enemy), trainerId = read32(enemy + 4)}
         end
         canStartWild = false
     end

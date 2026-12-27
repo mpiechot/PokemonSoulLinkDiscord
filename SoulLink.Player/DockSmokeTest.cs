@@ -173,6 +173,9 @@ internal static class DockSmokeTest
                 readCore():write32(0x02024B00, 9)
                 readCore():write8(0x02024B02, 6)
                 readCore():write32(0x02024B04, 17)
+                readCore():write8(0x030045DF, 2) -- Enemy party data is present.
+                readCore():write16(0x030045E8, 280) -- Checksum for a synthetic record with PID and OT zero.
+                readCore():write16(0x030045EC, 280) -- The species in the growth substructure.
             end
             local function escape()
                 readCore():write32(0x02024D24, 0x00040000)

@@ -91,8 +91,13 @@ internal sealed partial class RubyGameProfile : GameProfile
             WildBattles = frame.WildBattles is { Length: > 0 and <= 16 } ? frame.WildBattles
                 .Where(battle => battle is { MapGroup: >= 0 and <= 255, MapNumber: >= 0 and <= 255, Started: >= 0, Outcome: >= 1 and <= 10 } &&
                     battle.Started < battle.Ended && battle.Ended <= frame.Frame)
-                .Select(battle => new WildBattleResult(MapCatalog.Section(battle.MapGroup, battle.MapNumber), battle.Started, battle.Ended, battle.Outcome,
-                    battle.Species is int species && SpeciesCatalog.IsValid(species) ? species : null))
+                .Select(battle =>
+                {
+                    int? opponent = ParseEncounterSpecies(battle.OpponentHex);
+                    int? reported = battle.Species is int species && SpeciesCatalog.IsValid(species) ? species : null;
+                    return new WildBattleResult(MapCatalog.Section(battle.MapGroup, battle.MapNumber), battle.Started, battle.Ended, battle.Outcome,
+                        opponent ?? reported, OpponentVerified: opponent.HasValue);
+                })
                 .Where(battle => battle.Area != 255).ToArray() : null,
             BadgeMask = frame.BadgeMask,
             PokeNavFlags = frame.PokeNavFlagsHex is { Length: 26 } navFlags ? Convert.FromHexString(navFlags) : null,
@@ -115,8 +120,26 @@ internal sealed partial class RubyGameProfile : GameProfile
     {
         if (!frame.InBattle || frame.Battle is not { Started: >= 0 } battle || battle.Started > frame.Frame) return null;
         string? trainer = DecodeTrainer(battle.TrainerHex);
-        var status = new BattleStatus($"{frame.Epoch}:{battle.Started}", trainer, battle.Combatants, battle.CatchEncounter && trainer is null);
+        bool catchEncounter = battle.CatchEncounter && trainer is null;
+        var status = new BattleStatus($"{frame.Epoch}:{battle.Started}", trainer, battle.Combatants, catchEncounter)
+        {
+            EncounterSpecies = catchEncounter ? ParseEncounterSpecies(battle.OpponentHex) : null,
+        };
         return status.IsValid() ? status : null;
+    }
+
+    private static int? ParseEncounterSpecies(string? hex)
+    {
+        if (hex is not { Length: 160 }) return null;
+        try
+        {
+            return Gen3Parser.Parse(Convert.FromHexString(hex), Placement.Box, 0) is { IsEgg: false } opponent ? opponent.Species : null;
+        }
+        catch (Exception error) when (error is InvalidDataException or FormatException)
+        {
+            // A partial opponent read must not turn a battle into a verified attempt.
+            return null;
+        }
     }
 
     private static string? DecodeTrainer(string? encoded) =>
@@ -134,7 +157,7 @@ internal sealed partial class RubyGameProfile : GameProfile
             snapshot.WildBattles is { Length: > 16 } || snapshot.WildBattles?.Any(battle =>
                 battle is null || battle.Area is < 0 or >= 255 || battle.Started < 0 || battle.Ended <= battle.Started ||
                 battle.Ended > snapshot.Frame || battle.Outcome is < 1 or > 10 ||
-                battle.Species is int foe && !SpeciesCatalog.IsValid(foe)) == true ||
+                battle.OpponentVerified && battle.Species is null || battle.Species is int foe && !SpeciesCatalog.IsValid(foe)) == true ||
             snapshot.Battle is { } combat && (!snapshot.InBattle || !combat.IsValid()) ||
             snapshot.Position is { Valid: false } || snapshot.Faints is { Length: > 6 } ||
             snapshot.Faints?.Any(f => f is null || f.PartySlot is < 0 or > 5 || f.Move is < 1 or > 354 ||

@@ -331,7 +331,7 @@ public sealed class AutomationTests : IDisposable
         Assert.True(this.Send(client, 3, false, Snapshot(5, Mon(1), Mon(2) with { Species = 25 }) with
         {
             Area = city,
-            WildBattles = [new(city, 4, 5, 4, Species: 129)],
+            WildBattles = [new(city, 4, 5, 4, Species: 129, OpponentVerified: true)],
         }).Accepted);
         var existing = this.engine.View(client.Registration).Encounters.Single(link => link.Area == route);
         var editor = this.engine.GroupLinkEditor(group.Id, run.Id);
@@ -431,7 +431,7 @@ public sealed class AutomationTests : IDisposable
         var client = this.Join(new AutomationRun { Invitation = run.Invitation }, "Spieler");
         Assert.True(this.Send(client, 1, true, Snapshot(1, Mon(1))).Accepted);
         this.engine.ChangeGroupRun(group.Id, run.Id, "start");
-        Assert.True(this.Send(client, 2, false, Snapshot(3, Mon(1)) with { Area = area, WildBattles = [new(area, 2, 3, 4, Species: 129)] }).Accepted);
+        Assert.True(this.Send(client, 2, false, Snapshot(3, Mon(1)) with { Area = area, WildBattles = [new(area, 2, 3, 4, Species: 129, OpponentVerified: true)] }).Accepted);
         var editor = this.engine.GroupLinkEditor(group.Id, run.Id);
         var failed = Assert.Single(editor.Links);
         this.engine.EditGroupLinks(group.Id, run.Id, new EditLinksRequest(editor.Revision, null)
@@ -719,7 +719,7 @@ public sealed class AutomationTests : IDisposable
         var duplicate = new BattleStatus("fixture:2", null,
             [new(0, 280, 20, 20, 1), new(1, 281, 15, 15, 2)], CatchEncounter: true);
         Assert.True(this.Send(client, 2, false, Snapshot(2, Mon(1)) with { InBattle = true, Battle = duplicate }).Accepted);
-        Assert.True(this.Send(client, 3, false, Snapshot(3, Mon(1)) with { WildBattles = [new(16, 2, 3, 4)] }).Accepted);
+        Assert.True(this.Send(client, 3, false, Snapshot(3, Mon(1)) with { WildBattles = [new(16, 2, 3, 4, Species: 281, OpponentVerified: true)] }).Accepted);
         var eligible = duplicate with { Key = "fixture:4", Combatants = [duplicate.Combatants[0], new(1, 25, 8, 16, 3)] };
         Assert.True(this.Send(client, 4, false, Snapshot(4, Mon(1)) with { InBattle = true, Battle = eligible }).Accepted);
 
@@ -757,6 +757,51 @@ public sealed class AutomationTests : IDisposable
         var player = Assert.Single(view.Players);
         Assert.Empty(player.FirstWildAreas);
         Assert.True(Assert.Single(EncounterCatchChecks.ForPlayer(view, player)).Allowed);
+    }
+
+    [Fact]
+    public void MachokeRerollUsesTheWildPokemonRatherThanAStaleFurretCombatant()
+    {
+        var run = this.engine.Initialize("guild", 0, "Test");
+        var client = this.Join(run, "Player");
+        var machop = Mon(1) with { Species = 66 };
+        Assert.True(this.Send(client, 1, true, Snapshot(1, machop)).Accepted);
+        this.engine.ChangeRun("guild", run.Id, "start");
+        var old = new BattleStatus("fixture:2", null, [new(1, 162, 15, 15, 2)], CatchEncounter: true);
+        Assert.True(this.Send(client, 2, false, Snapshot(2, machop) with { InBattle = true, Battle = old }).Accepted);
+        var wild = Protocol.Deserialize<RawWildBattle>(Protocol.Serialize(new
+        {
+            MapGroup = 0, MapNumber = 24, Started = 2L, Ended = 3L, Outcome = 4, Species = 162,
+            OpponentHex = SyntheticPokemon.Raw(9, 67).Hex[..160],
+        }));
+        var result = Assert.Single((SyntheticPokemon.Frame(3, SyntheticPokemon.Raw(1, 66)) with { WildBattles = [wild] }).Parse().WildBattles!);
+        Assert.True(this.Send(client, 3, false, Snapshot(3, machop) with
+        {
+            Area = result.Area,
+            WildBattles = [result],
+        }).Accepted);
+
+        var view = this.engine.View(client.Registration);
+        Assert.Equal(run.Id, view.Id);
+        Assert.Empty(view.Encounters);
+        Assert.Empty(Assert.Single(view.Players).FirstWildAreas);
+        Assert.Equal(67, result.Species);
+        Assert.True(result.OpponentVerified);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalid raw data")]
+    public void AnUnverifiedReportedSpeciesCannotForfeitTheRoute(string? opponentHex)
+    {
+        var (_, client) = this.Active();
+        var message = new RawWildBattle(0, 24, 2, 3, 4, Species: 162, OpponentHex: opponentHex);
+        var result = Assert.Single((SyntheticPokemon.Frame(3, SyntheticPokemon.Raw(1, 25)) with { WildBattles = [message] }).Parse().WildBattles!);
+        Assert.False(result.OpponentVerified);
+        Assert.True(this.Send(client, 2, false, Snapshot(3, Mon(1)) with { Area = result.Area, WildBattles = [result] }).Accepted);
+        var view = this.engine.View(client.Registration);
+        Assert.Empty(view.Encounters);
+        Assert.Empty(Assert.Single(view.Players).FirstWildAreas);
     }
 
     [Fact]
@@ -964,7 +1009,7 @@ public sealed class AutomationTests : IDisposable
         this.engine.ChangeRun("guild", run.Id, "start");
         this.Send(first, 2, false, Snapshot(2, Mon(1), Mon(2)));
 
-        var battle = new WildBattleResult(16, 2, 3, outcome, Species: 25);
+        var battle = new WildBattleResult(16, 2, 3, outcome, Species: 25, OpponentVerified: true);
         Assert.True(this.Send(second, 2, false, Snapshot(3, Mon(1)) with { WildBattles = [battle] }).Accepted);
         Assert.True(this.Send(second, 3, false, Snapshot(4, Mon(1), Mon(2)) with { WildBattles = [battle] }).Accepted);
 
@@ -974,7 +1019,7 @@ public sealed class AutomationTests : IDisposable
         var member = Assert.Single(route.Members);
         Assert.Equal(first.Registration.PlayerId, member.Key);
         Assert.True(view.Players.Single(p => p.Id == member.Key).Pokemon.Single(p => p.Id == member.Value).Dead);
-        Assert.Single(view.History, e => e.Kind == "encounter-failed");
+        Assert.Equal(battle, Assert.Single(view.History, e => e.Kind == "encounter-failed").Details?.WildEncounter);
         Assert.Single(view.History, e => e.Kind == "extra-catch");
     }
 
@@ -982,9 +1027,9 @@ public sealed class AutomationTests : IDisposable
     public void WildResultsIgnoreBattleAlreadyInProgressAtStartAndSubsequentFailuresAfterACatch()
     {
         var (_, client) = this.Active();
-        var preRun = new WildBattleResult(17, 0, 2, 1, Species: 25);
+        var preRun = new WildBattleResult(17, 0, 2, 1, Species: 25, OpponentVerified: true);
         var caught = new WildBattleResult(16, 2, 3, 7);
-        var laterFailure = new WildBattleResult(16, 4, 5, 1, Species: 25);
+        var laterFailure = new WildBattleResult(16, 4, 5, 1, Species: 25, OpponentVerified: true);
         Assert.True(this.Send(client, 2, false, Snapshot(5, Mon(1), Mon(2)) with { WildBattles = [preRun, caught, laterFailure] }).Accepted);
 
         var view = this.engine.View(client.Registration);
@@ -1001,8 +1046,8 @@ public sealed class AutomationTests : IDisposable
         this.engine.ChangeRun("guild", run.Id, "pause");
         this.engine.ChangeRun("guild", run.Id, "load");
         var session = this.engine.Connect(client.Registration, new Hello(client.Registration.ClientId));
-        var duringPause = new WildBattleResult(16, 2, 3, 1, Species: 25);
-        var afterResume = new WildBattleResult(17, 5, 6, 1, Species: 25);
+        var duringPause = new WildBattleResult(16, 2, 3, 1, Species: 25, OpponentVerified: true);
+        var afterResume = new WildBattleResult(17, 5, 6, 1, Species: 25, OpponentVerified: true);
         Assert.True(this.Send(client with { Session = session }, 2, true, Snapshot(4, Mon(1)) with { WildBattles = [duringPause] }).Accepted);
         Assert.True(this.Send(client with { Session = session }, 3, false, Snapshot(6, Mon(1)) with { WildBattles = [duringPause, afterResume] }).Accepted);
         Assert.Equal(17, Assert.Single(this.engine.View(client.Registration).Encounters).Area);
