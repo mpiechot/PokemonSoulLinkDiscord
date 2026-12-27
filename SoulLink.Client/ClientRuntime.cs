@@ -29,6 +29,8 @@ public sealed record ClientSettings
 /// <summary>One local bridge, one authenticated server session, and no offline event queue.</summary>
 public sealed partial class ClientRuntime : BackgroundService
 {
+    private static readonly TimeSpan RunRequestTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan ConnectionCloseTimeout = TimeSpan.FromSeconds(3);
     private static readonly HttpClient GroupReadHttp = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(10),
@@ -471,13 +473,12 @@ public sealed partial class ClientRuntime : BackgroundService
 
     private async Task RunAsync(CancellationToken stoppingToken)
     {
-        var bridge = this.ReadBridgeAsync(stoppingToken);
+        var bridge = this.KeepBridgeListeningAsync(stoppingToken);
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                if (bridge.IsCompleted) await bridge;
                 if (this.GetPendingJoin() is { } pending)
                 {
                     try { await this.JoinAsync(pending, stoppingToken); }
@@ -489,10 +490,15 @@ public sealed partial class ClientRuntime : BackgroundService
                     }
                 }
                 await this.connectionGate.WaitAsync(stoppingToken);
-                try { await this.TickAsync(stoppingToken); }
+                try
+                {
+                    using var request = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                    request.CancelAfter(RunRequestTimeout);
+                    await this.TickAsync(stoppingToken, request.Token);
+                }
                 catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
-                    this.SetState("Offline — tracking paused");
+                    this.SetState("Offline — Verbindung wird automatisch erneut versucht.");
                     this.Note("Run-Verbindung unterbrochen (" + exception.GetType().Name + "). Neuer Versuch folgt automatisch.");
                     this.Diagnostic?.Invoke("run.connection.failed", exception);
                     await this.CloseConnectionAsync();
@@ -510,7 +516,7 @@ public sealed partial class ClientRuntime : BackgroundService
         }
     }
 
-    private async Task TickAsync(CancellationToken cancellationToken)
+    private async Task TickAsync(CancellationToken lifetime, CancellationToken cancellationToken)
     {
         if (this.settings.Registration is null) return;
         bool bridgeRestarted;
@@ -524,6 +530,8 @@ public sealed partial class ClientRuntime : BackgroundService
             this.baseline = true;
             this.evaluated = null;
         }
+        if (this.connection is { State: not HubConnectionState.Connected })
+            throw new IOException("The run server connection is closed.");
         if (this.connection is null)
         {
             if (this.clock.GetUtcNow() < this.nextReconnect) return;
@@ -544,7 +552,7 @@ public sealed partial class ClientRuntime : BackgroundService
             await this.connection.StartAsync(cancellationToken);
             this.session = await this.connection.InvokeAsync<SessionInfo>("Hello", new Hello(this.settings.ClientId), cancellationToken);
             this.Diagnostic?.Invoke("run.connection.ready", null);
-            this.overworldCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            this.overworldCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
             this.overworldTask = this.overworld.RunAsync(this.connection, this.IsRunFinished, this.OverworldPlayers, this.overworldCancellation.Token);
             this.sequence = this.session.NextSequence;
             this.SetState("Synchronizing — waiting for mGBA");
@@ -677,7 +685,8 @@ public sealed partial class ClientRuntime : BackgroundService
 
     private async Task ReadBridgeAsync(CancellationToken cancellationToken)
     {
-        var listener = new TcpListener(IPAddress.Loopback, this.bridgePort);
+        int port = this.bridgeReady.Task.IsCompletedSuccessfully ? this.bridgeReady.Task.Result : this.bridgePort;
+        var listener = new TcpListener(IPAddress.Loopback, port);
         try
         {
             listener.Start(1);
@@ -776,6 +785,26 @@ public sealed partial class ClientRuntime : BackgroundService
         finally { listener.Stop(); }
     }
 
+    private async Task KeepBridgeListeningAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await this.ReadBridgeAsync(cancellationToken);
+                return;
+            }
+            catch (Exception error) when (error is IOException or SocketException)
+            {
+                if (!this.bridgeReady.Task.IsCompletedSuccessfully) return;
+                lock (this.stateGate) this.bridgeSeen = null;
+                this.Diagnostic?.Invoke("bridge.listener.failed", error);
+                try { await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken); }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
+            }
+        }
+    }
+
     private async Task CloseConnectionAsync()
     {
         var connection = this.connection;
@@ -795,8 +824,8 @@ public sealed partial class ClientRuntime : BackgroundService
 
         try
         {
-            if (cancellation is not null) await cancellation.CancelAsync();
-            if (task is not null) await task;
+            if (cancellation is not null) await cancellation.CancelAsync().WaitAsync(ConnectionCloseTimeout);
+            if (task is not null) await task.WaitAsync(ConnectionCloseTimeout);
         }
         catch (Exception error) when (IsConnectionCloseError(error))
         {
@@ -804,7 +833,7 @@ public sealed partial class ClientRuntime : BackgroundService
         }
         finally
         {
-            try { if (connection is not null) await connection.DisposeAsync(); }
+            try { if (connection is not null) await connection.DisposeAsync().AsTask().WaitAsync(ConnectionCloseTimeout); }
             catch (Exception error) when (IsConnectionCloseError(error))
             {
                 this.Diagnostic?.Invoke("run.connection.close.failed", error);
@@ -813,7 +842,7 @@ public sealed partial class ClientRuntime : BackgroundService
     }
 
     private static bool IsConnectionCloseError(Exception error) =>
-        error is WebSocketException or SocketException or IOException or OperationCanceledException;
+        error is WebSocketException or SocketException or IOException or HttpRequestException or OperationCanceledException or TimeoutException;
 
     private void SaveSettings(ClientSettings settings)
     {

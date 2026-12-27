@@ -278,7 +278,7 @@ try
                 PlaySeconds = frame,
                 InBattle = false,
                 Battle = null,
-                WildBattles = [new RawWildBattle(0, 17, started, frame, 4, species)],
+                WildBattles = [new RawWildBattle(0, 17, started, frame, 4, OpponentHex: SyntheticPokemon.Raw(300, species, box: true).Hex)],
             };
             await Send(current);
             await WaitUntil(async () =>

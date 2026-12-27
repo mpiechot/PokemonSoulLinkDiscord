@@ -39,13 +39,17 @@ public sealed record BattleCombatant(int Position, int Species, int Hp, int MaxH
 
 public sealed record BattleStatus(string Key, string? Trainer, BattleCombatant[] Combatants, bool CatchEncounter = false, bool HideOpponent = false)
 {
+    public int? EncounterSpecies { get; init; }
+
     public BattleStatus ForSpectator() => !this.HideOpponent ? this : this with
     {
+        EncounterSpecies = null,
         Combatants = this.Combatants.Select(mon => (mon.Position & 1) == 0 ? mon : mon with { Species = 0, Personality = 0, Level = null }).ToArray(),
     };
 
     public bool IsValid() => this.Key is { Length: > 0 and <= 100 } &&
         (this.Trainer is null || this.Trainer.Length <= 12 && !this.Trainer.Any(char.IsControl)) &&
+        (this.EncounterSpecies is null || this.CatchEncounter && SpeciesCatalog.IsValid(this.EncounterSpecies.Value)) &&
         this.Combatants is { Length: > 0 and <= 4 } &&
         this.Combatants.All(mon => mon is not null && mon.IsValid()) &&
         this.Combatants.DistinctBy(mon => mon.Position).Count() == this.Combatants.Length;
@@ -63,7 +67,7 @@ public sealed record BattleStatus(string Key, string? Trainer, BattleCombatant[]
     }
 }
 
-public sealed record WildBattleResult(int Area, long Started, long Ended, int Outcome, int? Species = null);
+public sealed record WildBattleResult(int Area, long Started, long Ended, int Outcome, int? Species = null, bool OpponentVerified = false);
 public sealed record PendingRunEnd(Guid Id, Guid PlayerId);
 public sealed record PendingDeath(Guid PokemonId, int Species, BattleTrace? Battle, Guid IncidentId = default, DateTimeOffset? At = null);
 public sealed record PokemonStats(int Hp, int Attack, int Defense, int Speed, int SpecialAttack, int SpecialDefense);
@@ -231,7 +235,7 @@ public sealed record AutomationEvent(Guid Id, DateTimeOffset At, string Kind, st
     EventDetails? Details = null);
 public sealed record EventPokemon(string Player, int Species, bool Shiny = false);
 public sealed record EventDetails(EventPokemon? Pokemon = null, EventPokemon[]? Members = null, CatchCheck? CatchCheck = null,
-    bool? AreaAvailable = null, BattleTrace? Battle = null, string? Reason = null, bool? HasLink = null);
+    bool? AreaAvailable = null, BattleTrace? Battle = null, string? Reason = null, bool? HasLink = null, WildBattleResult? WildEncounter = null);
 public sealed record Notification(Guid Id, Guid RunId, ulong ChannelId, string Message);
 
 public sealed record CreateRun(string Guild, string Name, ulong Channel = 0, DeathRule DeathRule = DeathRule.ConfirmFaint,
