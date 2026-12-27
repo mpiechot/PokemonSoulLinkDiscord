@@ -95,5 +95,7 @@ public static class AreaCatalog
         [87] = "Dynamic",
     };
 
+    public static IEnumerable<int> KnownAreas => Values.Keys;
+
     public static string Name(int id) => Values.GetValueOrDefault(id, "Area #" + id);
 }
