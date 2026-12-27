@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PokeSoulLinkBot.Automation;
@@ -15,6 +16,81 @@ namespace PokeSoulLinkBot.Tests;
 public sealed class PlayerClientTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "soullink-player-tests-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task RapidObservationCanBeRetriedWithoutLosingItsSessionOrSequence()
+    {
+        var clock = new TestClock();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Configuration["SoulLink:DatabasePath"] = Path.Combine(this.directory, "rate.sqlite");
+        builder.Configuration["SoulLink:EnableDiscordEvents"] = "false";
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<Discord.WebSocket.DiscordSocketClient>();
+        builder.Services.AddAutomation(builder.Configuration);
+        await using var app = builder.Build();
+        app.MapAutomation();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await app.StartAsync(timeout.Token);
+
+        var engine = app.Services.GetRequiredService<AutomationEngine>();
+        var run = engine.Initialize("fixture", 0, "Rate retry");
+        var settings = new ClientSettings();
+        var player = engine.Join(new JoinRequest(run.Invitation, "Player", settings.ClientId, settings.Token, "AXVD"));
+        await using var hub = new HubConnectionBuilder().WithUrl(app.Urls.Single() + "/soullink", options =>
+        {
+            options.AccessTokenProvider = () => Task.FromResult<string?>(settings.Token);
+            options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
+            options.SkipNegotiation = true;
+        }).AddJsonProtocol(options => options.PayloadSerializerOptions = Protocol.Json).Build();
+        await hub.StartAsync(timeout.Token);
+        var session = await hub.InvokeAsync<SessionInfo>("Hello", new Hello(settings.ClientId), timeout.Token);
+        var snapshot = SyntheticPokemon.Frame(1, SyntheticPokemon.Raw(1, 25)).Parse();
+        var first = new Observation(Guid.NewGuid(), session.SessionId, session.NextSequence, true, snapshot);
+        Assert.True((await hub.InvokeAsync<ObservationResult>("Observe", first, timeout.Token)).Accepted);
+        var next = new Observation(Guid.NewGuid(), session.SessionId, first.Sequence + 1, false, snapshot with { Frame = 2 });
+        var throttled = await hub.InvokeAsync<ObservationResult>("Observe", next, timeout.Token);
+        Assert.False(throttled.Accepted);
+        Assert.Equal("Throttled", throttled.State);
+        Assert.Equal(next.Sequence, throttled.NextSequence);
+        Assert.Equal(first.Sequence, Assert.Single(engine.View(player).Players).Sequence);
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        var retried = await hub.InvokeAsync<ObservationResult>("Observe", next, timeout.Token);
+        Assert.True(retried.Accepted);
+        Assert.Equal(next.Sequence + 1, retried.NextSequence);
+    }
+
+    [Fact]
+    public async Task ReconnectClearsAWebSocketFaultFromThePreviousOverworldLoop()
+    {
+        using var client = this.Client();
+        var oldLoop = Task.FromException(new System.Net.WebSockets.WebSocketException("Synthetic closed stream"));
+        var loop = typeof(ClientRuntime).GetField("overworldTask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var cancellation = typeof(ClientRuntime).GetField("overworldCancellation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        loop.SetValue(client, oldLoop);
+        cancellation.SetValue(client, new CancellationTokenSource());
+        var diagnostics = new List<string>();
+        client.Diagnostic += (code, _) => diagnostics.Add(code);
+
+        await client.ReconnectAsync();
+        await client.ReconnectAsync();
+        Assert.Null(loop.GetValue(client));
+        Assert.Null(cancellation.GetValue(client));
+        Assert.Equal("run.overworld.close.failed", Assert.Single(diagnostics));
+    }
+
+    [Fact]
+    public void RejectedInventoryStillRecordsProgressFromTheEmulator()
+    {
+        using var client = this.Client(demo: true);
+        var valid = SyntheticPokemon.Frame(4, SyntheticPokemon.Raw(1, 25));
+        client.AcceptFrame(valid);
+        Assert.Throws<InvalidDataException>(() => client.AcceptFrame(valid with { Frame = 5, CompleteInventory = false }));
+        Assert.Equal((valid.Epoch, 5L), client.EmulatorFrame);
+        Assert.Equal(4L, client.Status().Snapshot?.Frame);
+    }
 
     [Fact]
     public async Task HostImportsDiscordRunsIntoOneGroupAndPreservesTheSourceDocument()
@@ -819,5 +895,7 @@ public sealed class PlayerClientTests : IDisposable
     {
         public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => this.Now;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => this.Now.Ticks;
     }
 }

@@ -123,7 +123,10 @@ public sealed record Registration(Guid RunId, Guid PlayerId, Guid ClientId);
 public sealed record Hello(Guid ClientId, int Version = Protocol.Version);
 public sealed record SessionInfo(Guid SessionId, Guid RunId, Guid PlayerId, long NextSequence);
 public sealed record Observation(Guid EventId, Guid SessionId, long Sequence, bool Baseline, GameSnapshot Snapshot);
-public sealed record ObservationResult(bool Accepted, string State, string Message, long NextSequence);
+public sealed record ObservationResult(bool Accepted, string State, string Message, long NextSequence)
+{
+    public const string Throttled = "Throttled";
+}
 
 public sealed class AutomationRun
 {

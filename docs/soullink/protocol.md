@@ -31,7 +31,7 @@ Allowlisted methods:
 | Method | Contract |
 | --- | --- |
 | `Hello(Hello)` | Checks client ID and version; returns new session ID and next persistent sequence. Supersedes any old session for that player. |
-| `Observe(Observation)` | Event ID, session ID, sequence, baseline marker and validated complete game snapshot. Returns accepted/state/message/next sequence. |
+| `Observe(Observation)` | Event ID, session ID, sequence, baseline marker and validated complete game snapshot. Returns accepted/state/message/next sequence. `Throttled` leaves the session and sequence available for a retry. |
 | `ExchangeOverworld(pose)` | Updates the current session's transient pose and returns other live participants on its map. A null pose removes the sender's avatar. |
 | `UpdateAppearance(marker, color)` | Updates the authenticated player's map icon and optional 24-bit RGB color. Null selects the automatic color. |
 | `UpdatePlayerProfile(name, marker, color)` | Updates the authenticated player's display name, icon and color together. Names are unique within the run, ignoring case. Returns null on success or a validation message. |

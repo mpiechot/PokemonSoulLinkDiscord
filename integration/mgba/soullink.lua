@@ -122,9 +122,12 @@ end
 
 local function receiveLocalAction()
     if not itemSession or not peer or itemReply then return end
-    if peer:hasdata() then
-        local chunk = peer:receive(4096)
+    local ready, checkError = peer:hasdata()
+    if checkError and checkError ~= socket.ERRORS.AGAIN then stop(); return end
+    if ready then
+        local chunk, receiveError = peer:receive(4096)
         if chunk then itemInput = itemInput .. chunk end
+        if not chunk and receiveError ~= socket.ERRORS.AGAIN then stop(); return end
     end
     if #itemInput > 8192 then stop(); return end
     local overworld = activeGame and activeGame.overworld
@@ -210,8 +213,8 @@ local function onFrame()
     if overworld and peer then
         local ok, pose = pcall(overworld.step, tick, tick % 4 == 0 and not pending)
         if ok and pose then
-            pending, position = string.format('{"version":1,"type":"overworld","itemSession":"%s","epoch":"%s","overworld":%s}\n',
-                itemSession, epoch, pose), 1
+            pending, position = string.format('{"version":1,"type":"overworld","itemSession":"%s","epoch":"%s","emulatorFrame":%d,"overworld":%s}\n',
+                itemSession, epoch, frame, pose), 1
             sendPending()
         elseif not ok and pose ~= overworldError then
             overworldError = pose
